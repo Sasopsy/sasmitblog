@@ -7,7 +7,7 @@ ShowToc = true
 aliases = ['/posts/flasht-attention-2/']
 +++
 
-You can find part 1 [here](/posts/flash-attention-1/). 
+You can find part 1 [here](/sasmitblog/posts/flash-attention-1/). 
 
 ## Introduction
 
