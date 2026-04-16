@@ -7,11 +7,11 @@ ShowToc = true
 aliases = ['/posts/flasht-attention-2/']
 +++
 
-You can find part 1 [here](https://sasopsy.github.io/sasmitblog/posts/flash-attention-1/). 
+You can find Part 1 [here](../flash-attention-1/).
 
 ## Introduction
 
-This is **Part 2** of the series that started with [Road to Flash Attention 1: Shared Memory](/posts/flash-attention-1/). In Part 1 we looked at **shared memory**.
+This is **Part 2** of the series that started with [Road to Flash Attention 1: Shared Memory](../flash-attention-1/). In Part 1 we looked at **shared memory**.
 
 Part 2 is where we walk through:
 

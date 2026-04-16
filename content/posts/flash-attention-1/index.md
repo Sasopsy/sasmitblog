@@ -6,7 +6,7 @@ math = true
 ShowToc = true
 +++
 
-You can find part 2 [here](https://sasopsy.github.io/sasmitblog/posts/flash-attention-2/). 
+You can find Part 2 [here](../flash-attention-2/).
 
 ## Introduction
 
@@ -310,7 +310,7 @@ compute_tensor_cores(smem_buffer[(num_tiles - 1) % N_STAGES]);
 ```
 ## What's Next?
 
-We load fragments from shared memory with `ldmatrix`, then run `mma.sync` on those fragments and unpack the accumulator layout across the warp.
+**[Part 2: `ldmatrix` and MMA](../flash-attention-2/)** — load fragments from shared memory with `ldmatrix`, then run `mma.sync` and unpack the accumulator layout across the warp.
 
 ## References
 
