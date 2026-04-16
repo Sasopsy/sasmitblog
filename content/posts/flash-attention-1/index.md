@@ -6,6 +6,7 @@ math = true
 ShowToc = true
 +++
 
+You can find part 2 [here](/posts/flash-attention-2/). 
 
 ## Introduction
 
@@ -308,7 +309,8 @@ __syncthreads();
 compute_tensor_cores(smem_buffer[(num_tiles - 1) % N_STAGES]);
 ```
 ## What's Next?
-Next we are going to look at loading mini-tiles from shared memory to registers and doing tensor core MMA operations on them. 
+
+We load fragments from shared memory with `ldmatrix`, then run `mma.sync` on those fragments and unpack the accumulator layout across the warp.
 
 ## References
 

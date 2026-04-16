@@ -1,0 +1,20 @@
+{{- /* Mermaid: ```mermaid fences use layouts/_default/_markup/render-codeblock-mermaid.html */ -}}
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js" crossorigin="anonymous"></script>
+<script>
+  mermaid.initialize({
+    startOnLoad: false,
+    theme: 'neutral',
+    securityLevel: 'loose',
+    fontFamily: 'inherit'
+  });
+  function runMermaid() {
+    mermaid.run({ querySelector: '.mermaid' }).catch(function (err) {
+      console.error('Mermaid render failed:', err);
+    });
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', runMermaid);
+  } else {
+    runMermaid();
+  }
+</script>
