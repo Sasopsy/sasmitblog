@@ -6,7 +6,7 @@ math = true
 ShowToc = true
 +++
 
-You can find part 2 [here](/sasmitblog/posts/flash-attention-2/). 
+You can find part 2 [here](https://sasopsy.github.io/sasmitblog/posts/flash-attention-2/). 
 
 ## Introduction
 
