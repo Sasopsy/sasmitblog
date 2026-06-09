@@ -7,7 +7,7 @@ ShowToc = true
 aliases = ['/posts/flasht-attention-2/']
 +++
 
-You can find Part 1 [here](../flash-attention-1/).
+You can find Part 1 [here](../flash-attention-1/) and Part 3 [here](../flash-attention-3/)
 
 ## Introduction
 
@@ -436,7 +436,7 @@ void frag_store_f16(const uint32_t* C, half* out, int lane_id, int stride) {
 
 ## What's Next?
 
-We use permuted shared memory to avoid bank conflicts.
+**[Part 3: Permuted Shared Memory](../flash-attention-3/)** — XOR-swizzle shared-memory tiles so `ldmatrix` and `cp.async` avoid bank conflicts; `smem_t` in `permuted_smem.cuh` ties swizzle offsets to Part 1’s async loads and Part 2’s fragment layout.
 
 ## References
 

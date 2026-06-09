@@ -4,9 +4,10 @@ date = 2026-04-04T12:00:00+05:30
 draft = false
 math = true
 ShowToc = true
+aliases = ['/posts/flasht-attention-1/']
 +++
 
-You can find Part 2 [here](../flash-attention-2/).
+You can find Part 2 [here](../flash-attention-2/) and Part 3 [here](../flash-attention-3)
 
 ## Introduction
 
