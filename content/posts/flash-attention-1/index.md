@@ -26,7 +26,7 @@ The C++ below is taken from `cp_async.cuh` from the [**SageAttention**](https://
 
 ---
 
-In CUDA kernels, **data movement** limits you before arithmetic does. The practical aim is blunt: keep Tensor Cores busy while data loads.
+When a kernel spends time waiting for tiles, the practical aim is simple: keep the Tensor Cores busy with one tile while the next tile loads.
 
 `cp.async` (async copy) plus an **N-stage pipeline** is one example of overlap fetch with compute so global-memory latency has somewhere to hide.
 
@@ -114,14 +114,11 @@ __device__ __forceinline__ void pred_load_128b(T* smem_ptr, const T* gmem_ptr, b
 
 ## 1. Sync vs Async
 
-Older pattern: the thread shuttles bytes. Global Memory (HBM) → registers, then registers → Shared Memory.
+With a global load followed by a shared store, each thread first loads the payload into registers. The store has to wait until the value is available. Independent instructions can still run.
 
-Costs stack up. Register pressure rises. Until the load completes, that lane is stuck.
+With `cp.async`, each thread issues a hardware-supported copy directly into shared memory. The source and destination addresses still use registers. The **copied values** skip the temporary register step. The thread can work on an earlier tile while the new copy is outstanding.
 
-**The Solution (`cp.async`):**
-This instruction tells the hardware's "Async Copy Engine" (a dedicated DMA unit) to move the data asynchronously.
-- **Direct Route:** Global Memory $\rightarrow$ L2 Cache $\rightarrow$ Shared Memory.
-- **The Benefit:** The data **bypasses the registers** entirely. 
+{{< copy-figure "paths" >}}
 
 ## 2. Code Breakdown: `load_128b`
 
@@ -144,14 +141,16 @@ __device__ __forceinline__ void load_128b(T* smem_ptr, const T* gmem_ptr) {
 }
 ```
 
+Picture one warp copying a **16×16 FP16 tile** out of a row-major matrix `X[64,128]`, starting at row 16, column 32. Assume both allocations are 16-byte aligned and the entire tile is valid. Each lane copies eight adjacent values into an ordinary row-major shared tile `S`. Two lanes fill a row, so the shared row is `lane / 2` (integer division) and the starting column is `8 * (lane % 2)`.
+
+{{< copy-figure "lanes" >}}
+
 ### `L2::128B` (Prefetch Mode)
-While `cp.async` bypasses the L1 cache using the `.cg` (Cache Global) modifier, it interacts with the enormous unified L2 cache. When `prefetch_mode` is enabled, `.L2::128B` hint is added. This is a massive optimization for bandwidth.
--  A Warp (32 threads) requests continuous data. Each thread wants 16 bytes. Total = 512 bytes.
--  The small chunks might be fetched, leading to many separate transactions.
--  We tell the hardware to fetch a full 128B cache line.
-    - Thread 0's request pulls in 128 bytes to L2.
-    - Threads 1–7 request the rest of that same cache line and find their data already waiting in L2.
-    - Hence, the entire warp is served in just **4 unified transactions** instead of many small ones.
+The lowercase **b** in `load_128b` means bits: 128 bits is the **16 bytes** written to shared memory. The uppercase **B** in `.L2::128B` means bytes: it suggests a **128-byte prefetch size** to L2. Both branches use `.cg` for L2 caching and write the same 16-byte chunk.
+
+{{< copy-figure "prefetch" >}}
+
+Nearby bytes may be useful on a later access. If the accesses are sparse, fetching extra data can waste bandwidth. A full warp of adjacent 16-byte copies requests 512 bytes in total. Coalescing also works without the hint; the number of memory transactions and any speedup depend on the workload.
 
 ## 3. Handling Edge Cases: `pred_load_128b`
 
@@ -181,11 +180,11 @@ In matrix multiplication, an out-of-bounds element mathematically represents a b
 **Breaking it down:**
 1. `int src_in_bytes = predicate ? 16 : 0;` evaluates locally per thread lane. Valid threads request `16` bytes. Out-of-bounds threads request `0` bytes.
 2. **`[%0], [%1]`** Our C++ variables are pushed into the raw hardware registers. 
-   - `%0` maps to the 32-bit `smem_int_ptr` using the `"r"` (Standard 32-bit register) constraint, our output register
-   - `%1` maps to the 64-bit `gmem_ptr` using the `"l"` (64-bit, long register) constraint, our input register
-3. **`%2`** Hardcoded statically using the `"n"` (immediate numerical constant) constraint to `16`. This tells the Shared Memory allocator to "reserve" a 16-byte "landing pad" for this data footprint.
+   - `%0` maps to the 32-bit `smem_int_ptr` using the `"r"` (Standard 32-bit register) constraint, holding the destination address
+   - `%1` maps to the 64-bit `gmem_ptr` using the `"l"` (64-bit, long register) constraint, holding the source address
+3. **`%2`** Hardcoded statically using the `"n"` (immediate numerical constant) constraint to `16`. This is the copy size in bytes. The caller has already allocated the shared slot.
 4. **`%3`** The runtime value of `src_in_bytes` mapped to `"r"`, representing the size of data.
-   - If `%3` evaluates to `0` instead of the expected `16`, the `cp.async` DMA hardware notices the mismatch. It drops the Global Memory read entirely (saving bandwidth and avoiding the segfault) and automatically dumps physical Z=zeros across the 16-byte Shared Memory "landing pad".
+- If `%3` is zero, the instruction takes zero bytes from the source and fills the entire 16-byte shared destination with zeros.
 
 ### Strategy B: `kNoFill` (Speed/Skip Mode)
 
@@ -193,9 +192,9 @@ With `kFillZero`, an out-of-bounds lane still runs a `cp.async` that writes zero
 
 With `kNoFill`, an out-of-bounds lane does not issue the copy at all (`@p` guards the instruction). Its slot in shared memory is left unchanged.
 
-So `kNoFill` is only safe if you never read that slot in a way that affects the answer. Two common cases: 
-    - You zeroed (or initialized) the whole tile in shared memory before the loop, so “don't load" lanes still see zeros. 
-    - Your math only use valid indices, so the garbage in unused slots is never multiplied or accumulated into the result.
+For a skipped slot, either exclude it from the math or make sure it already holds the value you need. A buffer zeroed once can hold a previous tile’s nonzero data by the time you reuse it.
+
+{{< copy-figure "edge" >}}
 
 ```c++
   } else {
@@ -224,46 +223,37 @@ So `kNoFill` is only safe if you never read that slot in a way that affects the 
 ```c++
 asm volatile("cp.async.commit_group;\n" ::);
 ```
-Semantics: everything issued since the previous commit becomes one batch. The hardware can treat that batch as a unit for later waits.
+The issuing thread groups its outstanding uncommitted copy instructions for a later wait. Copies start at issue; committing records the group boundary.
 
 ### `wait_group<N>()`
 ```c++
 asm volatile("cp.async.wait_group %0;\n" ::"n"(n));
 ```
-This pauses the thread until the number of pending groups in flight is $\le N$.
+After this wait returns, all groups older than the newest N committed by this thread are complete. Any of the newest N may already have finished too.
+
+{{< copy-figure "groups" >}}
 
 ## 5. The N-Stage Pipeline
 
-The goal of the **N-Stage Pipeline** is to keep the Tensor Cores running 100% of the time by always having data ready.
+The goal of the **N-stage pipeline** is to give a copy time to finish while computing on a different tile. If the copy is still outstanding when its tile is needed, the consumer waits.
 
 We use **Circular Buffers** in Shared Memory (e.g., `As[0]`, `As[1]`, `As[2]` for a 3-stage pipeline).
 
 ### The Setup (N=3 Example)
-We have 3 buffers:
-- **Batch 0:** Being computed on (Math).
-- **Batch 1:** Ready and waiting.
-- **Batch 2:** Being copied from Global Memory.
+A **tile** names a piece of the input. A **slot** names a reusable region of shared memory. Tile `i` lives in slot `i % 3`, so tiles 0 and 3 use the same physical addresses at different times.
+
+{{< copy-figure "pipeline" >}}
 
 ### The Workflow (Inside the Kernel Loop)
 
-1. **Prelude:** Before the main loop starts, we issue async loads for Batch 0 and Batch 1, committing them.
-    - *Pending Groups: 2*
-        
-2. **The Loop (`nStage`):**
-    - `wait_group<1>()`. We wait until only 1 group is pending. This guarantees **Batch 0** has arrived and is safe to use.
-    - `__syncthreads()` ensures all threads in the block see the data.
-    - The Tensor Cores processes the data in **Batch 0**.
-    - While the math is happening, we issue `cp_async` commands to fetch **Batch 2** into the empty slot.
-    - We call `commit_group()` to seal Batch 2.
-        - *Pending Groups: 2 (Batch 1 is still waiting, Batch 2 is now in flight).*
-    - By the time the math on Batch 0 finishes, the loop restarts.
-    - We call `wait_group<1>()` again.
-    - Now, **Batch 1** (which was pending) is guaranteed to be ready.
-    - We Compute on Batch 1, and Load Batch 3.
+1. **Warm up.** Issue T0 into slot 0 and T1 into slot 1. Each producer commits its own group for each tile. Either copy may finish before the loop starts.
+2. **Wait, then read.** At `i = 0`, `wait_group<1>()` guarantees T0 is ready for each producer. After the block barrier, threads can consume one another’s portions of T0. T1 may still be copying.
+3. **Release, then refill.** The next barrier ensures the block has finished reading T0. This listing then issues T2 into slot 2 and commits it. On the next iteration, the block computes on T1 while T2 may still be in flight, then issues T3 into the released slot 0.
+4. **Drain.** After the last issue, `wait_group<0>()` and a block barrier establish readiness for the two remaining tiles.
 
 ### Code Example: 3-Stage Pipeline Loop
 
-Here is a simplified structural overview of what a 3-stage pipeline looks like in practice. Notice how the prior setup steps orchestrate the prelude to populate the pipeline, and the loop handles overlapping math with memory loads.
+This is a scheduling sketch for at least two full tiles. Each load below stands in for the cooperating lanes’ copies with distinct, aligned pointers, as in the lane diagram. The listing shows when to issue, wait, consume, and reuse a slot.
 
 ```c++
 // Constants for a 3-stage pipeline
@@ -279,12 +269,12 @@ cp_async::commit_group(); // Commit Batch 0
 cp_async::load_128b<PrefetchMode::kNoPrefetch>(&smem_buffer[1][0], &gmem_ptr[TILE_SIZE]);
 cp_async::commit_group(); // Commit Batch 1
 
-// We currently have 2 pending groups in flight.
+// Two groups have been committed; either may already be complete.
 
 // 2. The Main Loop
 for (int i = 0; i < num_tiles - (N_STAGES - 1); ++i) {
-    // Wait until there is only 1 pending group left in flight.
-    // This blocks the thread warp until the oldest batch has completely arrived.
+    // Allow at most the newest committed group to remain pending.
+    // Earlier groups from this thread are complete when the wait returns.
     cp_async::wait_group<1>();
     __syncthreads(); // Memory barrier to ensure data is visible to all threads in the block
 
@@ -295,7 +285,7 @@ for (int i = 0; i < num_tiles - (N_STAGES - 1); ++i) {
     // Ensure compute finishes reading before we overwrite this SMEM slot later
     __syncthreads(); 
 
-    // While math is executing/finished, issue the load for the next needed tile
+    // Issue the future tile before the next iteration computes.
     int copy_stage = (i + N_STAGES - 1) % N_STAGES;
     cp_async::load_128b<PrefetchMode::kNoPrefetch>(&smem_buffer[copy_stage][0], &gmem_ptr[(i + N_STAGES - 1) * TILE_SIZE]);
     
@@ -322,3 +312,11 @@ compute_tensor_cores(smem_buffer[(num_tiles - 1) % N_STAGES]);
 
 - NVIDIA. [*Parallel Thread Execution ISA*](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html) (PTX reference manual).
 - [SageAttention](https://github.com/thu-ml/SageAttention) — source repo for the attention kernels and utilities referenced above.
+- NVIDIA. [*Ampere Tuning Guide*, asynchronous copies](https://docs.nvidia.com/cuda/ampere-tuning-guide/index.html#asynchronous-data-copy-from-global-memory-to-shared-memory).
+
+## Changelog
+
+**December 11, 2026**
+
+- Added six diagrams covering the data path, warp-to-tile mapping, L2 prefetch hint, boundary fills, copy groups, and three-slot pipeline. Match a lane’s source and destination, toggle the L2 hint, change the wait count, or step through slot reuse. Each figure includes its own worked example.
+- Clarified register bypass, stale values on buffer reuse, and which groups a wait guarantees complete. Corrected the earlier four-transaction claim and matched the pipeline walkthrough to the code’s issue order.

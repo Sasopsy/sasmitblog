@@ -1,0 +1,4 @@
+{{ if .HasShortcode "copy-figure" }}
+  {{ with .Resources.Get "copy-figures.css" }}<link rel="stylesheet" href="{{ .RelPermalink }}">{{ end }}
+  {{ with .Resources.Get "copy-figures.js" }}<script defer src="{{ .RelPermalink }}"></script>{{ end }}
+{{ end }}

@@ -1,0 +1,90 @@
+{{ $kind := .Get 0 }}
+<figure class="copy-figure" id="fig-{{ $kind }}" aria-labelledby="cap-{{ $kind }}">
+{{ if eq $kind "paths" }}
+  <figcaption id="cap-paths">cp.async copies 16 bytes straight from global to shared.</figcaption>
+  <div class="cf-route">
+    <small>Global</small><small>Thread registers</small><small>Shared</small>
+    <b class="cf-wide">Load → store</b>
+    <span class="cf-packet">3 7 2 5</span><span class="cf-packet cf-warm">3 7 2 5</span><span class="cf-packet cf-green">3 7 2 5</span>
+    <b class="cf-wide">cp.async</b>
+    <span class="cf-packet">3 7 2 5</span><span class="cf-bypass">bypass</span><span class="cf-packet cf-green">3 7 2 5</span>
+  </div>
+  <p>Follow four FP32 values across each row. The load/store stages the payload in registers. With <code>cp.async</code>, registers supply the addresses and the hardware copies the payload directly.</p>
+{{ else if eq $kind "lanes" }}
+  <figcaption id="cap-lanes">One warp fills a 16 × 16 tile, half a row per lane.</figcaption>
+  <label class="cf-lane-control" for="lane-choice">Lane <output id="lane-value" for="lane-choice">1</output>
+    <input type="range" id="lane-choice" min="0" max="31" value="1">
+  </label>
+  <div class="cf-maps">
+    {{ range $space := slice "Global" "Shared" }}
+      {{ if eq $space "Shared" }}<span class="cf-transfer" aria-label="copied to">→</span>{{ end }}
+      <div>
+        <b>{{ $space }} tile</b>
+        <div class="cf-tile">
+          <small>row</small>
+          {{ if eq $space "Global" }}<small>32–39</small><small>40–47</small>{{ else }}<small>0–7</small><small>8–15</small>{{ end }}
+          {{ range $row := seq 0 15 }}
+            <small>{{ if eq $space "Global" }}{{ add 16 $row }}{{ else }}{{ $row }}{{ end }}</small>
+            {{ range $half := seq 0 1 }}
+              {{ $lane := add (mul $row 2) $half }}
+              <button type="button" tabindex="-1" data-lane="{{ $lane }}" aria-label="{{ $space }} tile, select lane {{ $lane }}"{{ if eq $lane 1 }} class="cf-selected"{{ end }}>{{ range seq 8 }}<i></i>{{ end }}</button>
+            {{ end }}
+          {{ end }}
+        </div>
+      </div>
+    {{ end }}
+  </div>
+  <div class="cf-mapping" aria-live="polite"><b id="lane-from">X[16, 40…47]</b><span>→ 16 B →</span><b id="lane-to">S[0, 8…15]</b></div>
+  <p>Each square is one FP16 value. The same eight squares light up at both ends of the copy. Select a half-row or move the slider from lane 1 to lane 2 to see the row change.</p>
+{{ else if eq $kind "prefetch" }}
+  <figcaption id="cap-prefetch">The L2 hint changes the request. The lane still writes 16 B.</figcaption>
+  <label class="cf-hint-control"><input type="checkbox" id="hint-choice" checked> Request <code>.L2::128B</code></label>
+  <div class="cf-bracket" id="hint-state">128 B · optional L2 prefetch hint</div>
+  <div class="cf-window" role="radiogroup" aria-label="Source byte offset">
+    {{ range $i := seq 0 7 }}
+      {{ $offset := mul $i 16 }}
+      <label><input type="radio" name="prefetch-offset" value="{{ $offset }}" aria-label="Byte offset {{ $offset }}"{{ if eq $i 0 }} checked{{ end }}><span>{{ $offset }}</span></label>
+    {{ end }}
+  </div>
+  <small>Global source · select a byte offset</small>
+  <div class="cf-mapping cf-result"><strong id="prefetch-range" aria-live="polite">Bytes 0–15</strong><span>→</span><b>16 B in shared memory</b></div>
+  <p>Toggle the hint with the same source chunk selected. The eight chunks show the size of an example 128-byte neighborhood. The hardware decides what reaches L2.</p>
+{{ else if eq $kind "edge" }}
+  <figcaption id="cap-edge">An invalid lane can leave old values in the next dot product.</figcaption>
+  <div class="cf-edge-input"><b>predicate = false</b><span>This lane’s next 16 B are outside the matrix.</span></div>
+  <div class="cf-edge">
+    <div><b>Old slot</b><span>3</span><span>7</span><span>2</span><span>5</span></div>
+    <div class="cf-zero"><b>Zero-fill</b><span>0</span><span>0</span><span>0</span><span>0</span></div>
+    <div class="cf-stale"><b>Skip copy</b><span>3</span><span>7</span><span>2</span><span>5</span></div>
+  </div>
+  <div class="cf-compare">
+    <div class="cf-green"><small>kFillZero · second value</small><b>4 × 0 = 0</b></div>
+    <div class="cf-warm"><small>kNoFill · second value</small><b>4 × 7 = 28</b></div>
+  </div>
+  <p>The old slot holds four FP32 values. If the next multiply uses its second value with a weight of 4, skipping the copy can add 28 where padding should contribute zero. Masking that multiply also avoids the stale contribution.</p>
+{{ else if eq $kind "groups" }}
+  <figcaption id="cap-groups">After the wait, only the newest N groups may still be pending.</figcaption>
+  <div class="cf-age"><span>Oldest committed</span><span>Newest →</span></div>
+  <div class="cf-groups" aria-live="polite">{{ range $i := seq 0 2 }}
+    <div data-group="{{ $i }}" class="{{ if lt $i 2 }}cf-green{{ else }}cf-warm{{ end }}"><b>G{{ $i }}</b><span>{{ if lt $i 2 }}Complete{{ else }}May be pending{{ end }}</span></div>
+  {{ end }}</div>
+  <label class="cf-wait" for="wait-choice">After one producer returns from
+    <select id="wait-choice"><option value="0">wait_group&lt;0&gt;()</option><option value="1" selected>wait_group&lt;1&gt;()</option><option value="2">wait_group&lt;2&gt;()</option></select>
+  </label>
+  <div class="cf-fence"><b>Each producer waits</b><span>→</span><b>Block barrier</b><span>→</span><b>Peers read ready tile</b></div>
+  <p>G0, G1 and G2 are groups committed by one thread, in order. The newest N may still be pending. The block barrier brings the threads together after their waits.</p>
+{{ else if eq $kind "pipeline" }}
+  <figcaption id="cap-pipeline">Compute on one tile while another copy can be in flight.</figcaption>
+  <div class="cf-phases" role="radiogroup" aria-label="Pipeline step">
+    {{ range $i, $phase := slice "Prime" "Read T0" "Issue T2" "Read T1" "Reuse 0" "Drain" }}
+      <label><input type="radio" name="pipe-phase" value="{{ $i }}"{{ if eq $i 3 }} checked{{ end }}><span>{{ $phase }}</span></label>
+    {{ end }}
+  </div>
+  <div class="cf-slots" aria-live="polite">
+    {{ range $i, $action := slice "Released" "Computing" "Copy may run" }}
+      <div class="{{ index (slice "" "cf-green" "cf-warm") $i }}"><small>Shared slot {{ $i }}</small><b>T{{ $i }}</b><span>{{ $action }}</span></div>
+    {{ end }}
+  </div>
+  <p id="pipe-note">T1 is ready after the wait and block barrier. The T2 copy issued at the end of the previous iteration can overlap this compute.</p>
+{{ end }}
+</figure>
