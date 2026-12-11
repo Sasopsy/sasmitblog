@@ -1,0 +1,126 @@
+.post-content .ld-figure {
+    --ld-address: light-dark(#85501c, #e3b187);
+    --ld-wash: color-mix(in srgb, var(--lane) 12%, var(--entry));
+    padding: clamp(14px, 3vw, 24px);
+    margin: 24px 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--entry);
+    font: 0.88rem/1.5 var(--mono);
+    scroll-margin-top: 6rem;
+}
+.post-content .ld-figure > figcaption {
+    margin: 0 0 1rem;
+    color: var(--primary);
+    text-align: start;
+    font: 600 1.13rem/1.35 "DM Sans", sans-serif;
+}
+.post-content .ld-figure > p {
+    padding-top: 0.8rem;
+    margin: 1rem 0 0;
+    border-top: 1px solid var(--border);
+    color: var(--secondary);
+    font: 0.97rem/1.5 "DM Sans", sans-serif;
+}
+.ld-figure small, .ld-label, .ld-key { color: var(--secondary); font-size: 0.78rem; }
+.ld-label { margin-bottom: 5px; }
+.ld-control { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.ld-figure input { accent-color: var(--lane); }
+.ld-control output { color: var(--lane); min-width: 2ch; }
+.ld-control input { width: min(43%, 230px); }
+.ld-pack { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 5px; }
+.ld-pack > div { text-align: center; }
+.ld-pack :is(strong,small) { display: block; }
+.ld-pair { display: grid; grid-template-columns: repeat(2, 1fr); border: 1px solid var(--border); }
+.ld-pair b { padding: 5px 0; text-align: center; background: var(--ld-wash); color: var(--lane); }
+.ld-pair b + b { border-inline-start: 1px solid var(--border); }
+[data-inspector], #fig-output-fragment { container-type: inline-size; }
+.ld-workbench {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 24ch;
+    align-items: center;
+    gap: 1.25rem;
+}
+.ld-quads > div { border: 1px solid var(--border); padding: 4px; }
+.ld-quads b { color: var(--secondary); font-size: 0.75rem; }
+.ld-mini { display: grid; grid-template-columns: repeat(8,minmax(0,1fr)); gap: 1px; }
+.ld-mini i { height: clamp(7px, 0.85vw, 12px); background: var(--tertiary); }
+.ld-figure .ld-supplied { border-block: 2px solid var(--ld-address); }
+.ld-mini .ld-received { background: var(--lane); }
+.ld-samples { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.ld-key { padding-inline-start: 7px; border-inline-start: 3px solid; }
+.ld-in { color: var(--ld-address); }
+.ld-out, .ld-word { color: var(--lane); }
+.ld-in ~ .ld-out { margin-top: 12px; }
+.ld-register { display: flex; gap: 8px; align-items: center; }
+.ld-register b { padding: 2px 5px; color: var(--lane); background: var(--ld-wash); }
+.ld-bands > div { display: grid; grid-template-columns: 0.9fr 1.2fr 1.2fr; gap: 4px; border-bottom: 1px solid var(--border); }
+.ld-bands :is(span,b) { padding: 6px 3px; align-content: center; }
+.ld-bands b { font-size: 0.8rem; }
+.ld-bands .ld-word { background: var(--ld-wash); text-align: center; }
+@container (max-width: 32rem) {
+    .ld-workbench { grid-template-columns: minmax(0, 1fr); gap: .875rem; }
+}
+@media (max-width: 620px) {
+    .ld-pack { font-size: 0.79rem; }
+}
+
+.ld-control input[type="radio"] { width: auto; }
+.ld-control label { cursor: pointer; }
+.ld-tiles { display: grid; gap: 5px; margin-top: 8px; }
+[data-inspector][data-count="4"] .ld-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ld-figure [hidden] { display: none; }
+
+.fragment-line {
+    display: grid;
+    grid-template-columns: 3ch repeat(8, minmax(0, 1fr));
+    align-items: center;
+    gap: 2px;
+    margin-bottom: 2px;
+    text-align: center;
+}
+.fragment-line small { line-height: 1.1; white-space: nowrap; }
+.fragment-line i { height: 13px; background: var(--tertiary); }
+.fragment-line[data-row="8"] { padding-top: 5px; border-top: 1px solid var(--border); }
+.fragment-line .fragment-owned { background: var(--lane); }
+.fragment-register { display: grid; grid-template-columns: 4.5ch 1fr; align-items: center; gap: 4px; }
+.fragment-register > b { color: var(--lane); }
+
+#fig-fragment-calc { container-type: inline-size; }
+.calc-inputs, .calc-elements { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.calc-inputs .ld-control { margin: 0; }
+.calc-inputs label.ld-control { flex: 1 1 14rem; }
+.calc-inputs input[type="range"] { flex: 1; min-width: 5rem; }
+.calc-inputs label, .calc-elements label { cursor: pointer; }
+.calc-elements { gap: 6px; margin-block: .75rem 1.25rem; }
+.calc-elements > span { margin-inline-end: .5rem; }
+.calc-elements > div { display: grid; grid-template-columns: 1fr 1fr; flex: 1; text-align: center; }
+.calc-elements small { grid-column: 1 / -1; }
+.calc-elements label { position: relative; }
+.calc-elements input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; margin: 0; }
+.calc-elements label span { display: block; border: 1px solid var(--border); padding-block: 5px; }
+.calc-elements label:hover span { background: var(--ld-wash); }
+.calc-elements input:checked + span { background: var(--ld-wash); color: var(--lane); border-color: currentColor; font-weight: bold; }
+.calc-elements input:focus-visible + span { outline: 2px solid var(--primary); outline-offset: 1px; }
+.calc-body { display: grid; grid-template-columns: minmax(0, 1fr) 37ch; gap: 1.25rem; }
+.calc-body > :first-child { display: flex; flex-direction: column; }
+.calc-body .ld-tiles { flex: 1; grid-auto-rows: 1fr; margin-top: 0; }
+.calc-body [data-tile] { display: grid; grid-template-rows: auto 1fr; }
+.calc-body .ld-tiles[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.calc-body .ld-mini { margin-top: 4px; grid-template-rows: repeat(8, 1fr); }
+.calc-body .ld-mini i { height: auto; min-height: 10px; }
+.calc-body .ld-tiles[data-count="1"] i { min-height: 20px; }
+.calc-steps { display: grid; font-size: .82rem; line-height: 1.4; }
+.calc-steps small { display: block; margin-top: .4rem; text-wrap: balance; }
+.calc-steps [data-step="repeat"] { margin-top: 0; }
+.calc-steps .ld-key { font-size: .9rem; font-weight: bold; }
+.calc-steps .ld-out { margin-top: 0; }
+.calc-steps .ld-key.ld-out { margin-top: .8rem; }
+.calc-steps b { font-size: .95rem; }
+@container (max-width: 40rem) {
+    .calc-inputs { gap: .5rem 1rem; justify-content: space-between; }
+    .calc-inputs label.ld-control { order: 1; flex-basis: 100%; }
+    .calc-body { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+    .calc-elements > span { flex-basis: 100%; }
+    .calc-body .ld-quads b { font-size: .72rem; }
+}

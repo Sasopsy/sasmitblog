@@ -2,3 +2,7 @@
   {{ with .Resources.Get "copy-figures.css" }}<link rel="stylesheet" href="{{ .RelPermalink }}">{{ end }}
   {{ with .Resources.Get "copy-figures.js" }}<script defer src="{{ .RelPermalink }}"></script>{{ end }}
 {{ end }}
+{{ if .HasShortcode "ldmatrix-figure" }}
+  {{ with .Resources.Get "ldmatrix.css" }}<link rel="stylesheet" href="{{ .RelPermalink }}">{{ end }}
+  {{ with .Resources.Get "ldmatrix.js" }}<script defer src="{{ .RelPermalink }}"></script>{{ end }}
+{{ end }}

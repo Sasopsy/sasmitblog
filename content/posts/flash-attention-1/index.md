@@ -32,6 +32,7 @@ When a kernel spends time waiting for tiles, the practical aim is simple: keep t
 
 ## The `cp_async` API
 
+{{< collapse summary="Full `cp_async` listing" >}}
 ```c++
 namespace cp_async {
 
@@ -111,6 +112,7 @@ __device__ __forceinline__ void pred_load_128b(T* smem_ptr, const T* gmem_ptr, b
 
 } // namespace cp_async
 ```
+{{< /collapse >}}
 
 ## 1. Sync vs Async
 
@@ -320,3 +322,4 @@ compute_tensor_cores(smem_buffer[(num_tiles - 1) % N_STAGES]);
 
 - Added six diagrams covering the data path, warp-to-tile mapping, L2 prefetch hint, boundary fills, copy groups, and three-slot pipeline. Match a lane’s source and destination, toggle the L2 hint, change the wait count, or step through slot reuse. Each figure includes its own worked example.
 - Clarified register bypass, stale values on buffer reuse, and which groups a wait guarantees complete. Corrected the earlier four-transaction claim and matched the pipeline walkthrough to the code’s issue order.
+- Made the opening `cp_async` listing expandable so readers can go straight to the illustrated walkthrough.

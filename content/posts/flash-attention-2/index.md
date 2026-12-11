@@ -25,9 +25,18 @@ Part 2 is where we walk through:
 
 The big listing below is adapted from **`mma.cuh`** in [**FlashInfer**](https://github.com/flashinfer-ai/flashinfer) (as used by [**SageAttention**](https://github.com/thu-ml/SageAttention)).
 
+For this walkthrough I’ve adapted the coordinate helpers to use `FragLayout`. The [helper section](#fragment-layouts) walks through how the same tile layout gives us both a shared-memory address and a register element’s coordinates.
+
 ## The `mma` API
 
+{{< collapse summary="Full `mma` listing" >}}
 ```c++
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+#include <cuda_fp16.h>
+#include <cuda_runtime.h>
+
 namespace mma {
 
 enum class MMAMode {
@@ -35,7 +44,45 @@ enum class MMAMode {
   kInplaceUpdate = 1U,
 };
 
-enum class FragKind { C, A, B };
+enum class FragLayout { X1 = 1, X2 = 2, X4 = 4 };
+
+struct FragAddress { int row, chunk; };  // chunk counts 16-byte uint4s
+struct FragCoord   { int row, col; };    // col counts individual elements
+
+__host__ __device__ constexpr FragCoord tile_origin(int tile) {
+  return {8 * (tile % 2), 8 * (tile / 2)};
+}
+
+template <FragLayout Layout>
+__host__ __device__ constexpr FragAddress frag_get_address(int lane_id) {
+  constexpr int tiles = static_cast<int>(Layout);
+  assert(0 <= lane_id && lane_id < 32);
+  const int tile = (lane_id / 8) % tiles;
+  const auto base = tile_origin(tile);
+  return {base.row + lane_id % 8, base.col / 8};
+}
+
+template <FragLayout Layout, bool Transposed = false>
+__host__ __device__ constexpr FragCoord frag_get_coord(int lane_id, int elem_idx) {
+  constexpr int tiles = static_cast<int>(Layout);
+  assert(0 <= lane_id && lane_id < 32);
+  assert(0 <= elem_idx && elem_idx < 2 * tiles);
+  const auto base = tile_origin(elem_idx / 2);
+  const int row = lane_id / 4;
+  const int col = 2 * (lane_id % 4) + elem_idx % 2;
+  if constexpr (Transposed) {
+    return {base.row + col, base.col + row};
+  }
+  return {base.row + row, base.col + col};
+}
+
+template <typename T>
+__device__ __forceinline__ void ldmatrix_m8n8x1(uint32_t* R, T* smem_ptr) {
+  uint32_t smem_int_ptr = static_cast<uint32_t>(__cvta_generic_to_shared(smem_ptr));
+  asm volatile("ldmatrix.sync.aligned.m8n8.x1.shared.b16 {%0}, [%1];\n"
+               : "=r"(R[0])
+               : "r"(smem_int_ptr));
+}
 
 template <typename T>
 __device__ __forceinline__ void ldmatrix_m8n8x2(uint32_t* R, T* smem_ptr) {
@@ -56,15 +103,23 @@ __device__ __forceinline__ void ldmatrix_m8n8x4(uint32_t* R, T* smem_ptr) {
 template <typename T>
 __device__ __forceinline__ void ldmatrix_m8n8x4_trans(uint32_t* R, T* smem_ptr) {
   uint32_t smem_int_ptr = static_cast<uint32_t>(__cvta_generic_to_shared(smem_ptr));
-  asm volatile("ldmatrix.sync.aligned.trans.m8n8.x4.shared.b16 {%0, %1, %2, %3}, [%4];\n"
+  asm volatile("ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0, %1, %2, %3}, [%4];\n"
                : "=r"(R[0]), "=r"(R[1]), "=r"(R[2]), "=r"(R[3])
+               : "r"(smem_int_ptr));
+}
+
+template <typename T>
+__device__ __forceinline__ void ldmatrix_m8n8x1_trans(uint32_t* R, T* smem_ptr) {
+  uint32_t smem_int_ptr = static_cast<uint32_t>(__cvta_generic_to_shared(smem_ptr));
+  asm volatile("ldmatrix.sync.aligned.m8n8.x1.trans.shared.b16 {%0}, [%1];\n"
+               : "=r"(R[0])
                : "r"(smem_int_ptr));
 }
 
 template <typename T>
 __device__ __forceinline__ void ldmatrix_m8n8x2_trans(uint32_t* R, T* smem_ptr) {
   uint32_t smem_int_ptr = static_cast<uint32_t>(__cvta_generic_to_shared(smem_ptr));
-  asm volatile("ldmatrix.sync.aligned.trans.m8n8.x2.shared.b16 {%0, %1}, [%2];\n"
+  asm volatile("ldmatrix.sync.aligned.m8n8.x2.trans.shared.b16 {%0, %1}, [%2];\n"
                : "=r"(R[0]), "=r"(R[1])
                : "r"(smem_int_ptr));
 }
@@ -117,46 +172,23 @@ __device__ __forceinline__ void mma_sync_m16n8k16_row_col_f16f16f16(uint32_t* C,
   }
 }
 
-template <FragKind K>
-__host__ __device__ __forceinline__
-int frag_get_row(int lane_id, int reg_idx = 0) {
-  if constexpr (K == FragKind::C)
-    return (lane_id >> 2) + (reg_idx & 2) * 4;
-  else if constexpr (K == FragKind::A)
-    return ((lane_id / 8) & 1) * 8 + (lane_id % 8);
-  else
-    return lane_id % 16;
-}
-
-template <FragKind K>
-__host__ __device__ __forceinline__
-int frag_get_col(int lane_id, int reg_idx = 0) {
-  if constexpr (K == FragKind::C)
-    return (lane_id & 3) * 2 + (reg_idx & 1);
-  else if constexpr (K == FragKind::A)
-    return (lane_id / 8) >> 1;
-  else
-    return 0;
-}
-
 __device__ __forceinline__
 void frag_store_f32(const float* C, float* out, int lane_id, int stride) {
-  const int row_top    = lane_id >> 2;
-  const int row_bottom = row_top + 8;
-  const int col        = (lane_id & 3) * 2;
-
-  *reinterpret_cast<float2*>(&out[row_top    * stride + col]) = make_float2(C[0], C[1]);
-  *reinterpret_cast<float2*>(&out[row_bottom * stride + col]) = make_float2(C[2], C[3]);
+  #pragma unroll
+  for (int i = 0; i < 2; ++i) {
+    const auto pos = frag_get_coord<FragLayout::X2>(lane_id, 2 * i);
+    *reinterpret_cast<float2*>(&out[pos.row * stride + pos.col]) =
+        make_float2(C[2 * i], C[2 * i + 1]);
+  }
 }
 
 __device__ __forceinline__
 void frag_store_f16(const uint32_t* C, half* out, int lane_id, int stride) {
-  const int row_top    = lane_id >> 2;
-  const int row_bottom = row_top + 8;
-  const int col        = (lane_id & 3) * 2;
-
-  *reinterpret_cast<uint32_t*>(&out[row_top    * stride + col]) = C[0];
-  *reinterpret_cast<uint32_t*>(&out[row_bottom * stride + col]) = C[1];
+  #pragma unroll
+  for (int i = 0; i < 2; ++i) {
+    const auto pos = frag_get_coord<FragLayout::X2>(lane_id, 2 * i);
+    *reinterpret_cast<uint32_t*>(&out[pos.row * stride + pos.col]) = C[i];
+  }
 }
 
 template <typename Func>
@@ -164,7 +196,8 @@ __host__ __device__ __forceinline__
 void frag_apply_f32(float* C, int lane_id, Func&& fn) {
   #pragma unroll
   for (int i = 0; i < 4; ++i) {
-    fn(C[i], frag_get_row<FragKind::C>(lane_id, i), frag_get_col<FragKind::C>(lane_id, i));
+    const auto pos = frag_get_coord<FragLayout::X2>(lane_id, i);
+    fn(C[i], pos.row, pos.col);
   }
 }
 
@@ -173,25 +206,32 @@ __host__ __device__ __forceinline__
 void frag_apply_f16(uint32_t* C, int lane_id, Func&& fn) {
   #pragma unroll
   for (int i = 0; i < 2; ++i) {
-    half2 pair = *reinterpret_cast<half2*>(&C[i]);
+    half2 pair;
+    memcpy(&pair, &C[i], sizeof(pair));
     half lo = __low2half(pair);
     half hi = __high2half(pair);
-    fn(lo, frag_get_row<FragKind::C>(lane_id, i * 2),     frag_get_col<FragKind::C>(lane_id, i * 2));
-    fn(hi, frag_get_row<FragKind::C>(lane_id, i * 2 + 1), frag_get_col<FragKind::C>(lane_id, i * 2 + 1));
-    C[i] = *reinterpret_cast<uint32_t*>(&__halves2half2(lo, hi));
+
+    const auto left  = frag_get_coord<FragLayout::X2>(lane_id, 2 * i);
+    const auto right = frag_get_coord<FragLayout::X2>(lane_id, 2 * i + 1);
+    fn(lo, left.row, left.col);
+    fn(hi, right.row, right.col);
+
+    pair = __halves2half2(lo, hi);
+    memcpy(&C[i], &pair, sizeof(pair));
   }
 }
 
 } // namespace mma
 ```
+{{< /collapse >}}
 
 ---
 
 ## 1. `ldmatrix`: The Warp-Level Loader
 
-Standard memory loads move data into individual thread registers using a 1-to-1 mapping. Tensor Cores require a specific "fragment" layout distributed across the warp.
+With an ordinary scalar load, a lane supplies an address and gets the value at that address. With `ldmatrix`, the warp supplies row addresses together and the instruction distributes **fragments** (small pieces of each matrix) into the lanes’ registers.
 
-The `ldmatrix` instruction bridges this gap. It moves data from Shared Memory into the required distributed format.
+Keep two questions separate as you read the wrappers: **Which row does this lane point to? Which values land in its registers?**
 
 Given a Shared Memory setup:
 
@@ -201,7 +241,9 @@ __shared__ uint4 hugeTile[128][16];
 
 - **Logical View:** A $128 \times 128$ matrix of `half` (FP16) elements.
 - **Physical View:** A `uint4` is 128 bits (16 bytes), holding **8 `half` elements**.
-- **The Benefit:** One `uint4` equals one contiguous row of an $8 \times 8$ matrix tile. We can fetch exactly what a Tensor Core tile needs in a single 16-byte transaction.
+- **The Benefit:** One aligned `uint4` holds the eight FP16 values in one row of an 8 × 8 tile. In this layout, `hugeTile[r][j]` contains FP16 columns `8*j` through `8*j+7` of row `r`.
+
+{{< ldmatrix-figure "row" >}}
 
 ### Loading a 16x16 Patch: `ldmatrix.x4`
 `ldmatrix.m8n8.x4` loads four $8 \times 8$ matrices into the warp's registers. This is used to load the $A$ matrix.
@@ -215,8 +257,7 @@ __device__ __forceinline__ void ldmatrix_m8n8x4(uint32_t* R, T* smem_ptr) {
 }
 ```
 
-**The Input Mapping:**
-To feed this instruction, the warp is split into 4 groups of 8 threads. Each thread calculates a specific address pointing to a single row in an $8 \times 8$ quadrant.
+**Supplying row addresses.** Each 8 × 8 tile needs eight row starts. For `.x4`, four groups of eight lanes supply them, one group per tile and one row address per lane in that group.
 ```c++
 int lane_id = threadIdx.x % 32;
 int group = lane_id / 8;           // Ranges 0 to 3
@@ -225,32 +266,27 @@ int thread_in_group = lane_id % 8; // Ranges 0 to 7
 
 | **Group** | **Threads** | **Target Quadrant** | **Pointer Address - Thread** |
 | --------- | ----------- | ------------------- | -------------------------------------- |
-| **0**     | 0 - 7       | **Top-Left**        | `&hugeTile[0][0]` + `thread_in_group`  |
-| **1**     | 8 - 15      | **Bottom-Left**     | `&hugeTile[8][0]` + `thread_in_group`  |
-| **2**     | 16 - 23     | **Top-Right**       | `&hugeTile[0][1]` + `thread_in_group`  |
-| **3**     | 24 - 31     | **Bottom-Right**    | `&hugeTile[8][1]` + `thread_in_group`  |
+| **0**     | 0 - 7       | **Top-Left**        | `&hugeTile[thread_in_group][0]`  |
+| **1**     | 8 - 15      | **Bottom-Left**     | `&hugeTile[8 + thread_in_group][0]`  |
+| **2**     | 16 - 23     | **Top-Right**       | `&hugeTile[thread_in_group][1]`  |
+| **3**     | 24 - 31     | **Bottom-Right**    | `&hugeTile[8 + thread_in_group][1]`  |
 
-**The Output Mapping:**
-The hardware does _not_ load the requested row into that thread's register. Instead, it performs a complex **shuffle** while loading:
-- Columns are striped across the warp.
-- This interleaving aligns with the physical layout of the Tensor Core math units.
-```mermaid
-flowchart TD
-    subgraph out["Register distribution after ldmatrix.x4"]
-        G0["Threads 0-7"] -->|Hold| C01["Cols 0-1, all 4 tiles"]
-        G1["Threads 8-15"] -->|Hold| C23["Cols 2-3, all 4 tiles"]
-        G2["Threads 16-23"] -->|Hold| C45["Cols 4-5, all 4 tiles"]
-        G3["Threads 24-31"] -->|Hold| C67["Cols 6-7, all 4 tiles"]
-    end
-```
-Hence each register in a given thread holds 8 elements.
+The second subscript counts 16-byte chunks. To move down one matrix row, increment the **first** subscript. Adding one to a `uint4*` moves across one chunk in the current row.
+
+**Receiving values in registers.** For a standard load, each lane receives two adjacent FP16 values from each tile. An eight-element row therefore fills one packed register in each of **four consecutive lanes**. Lanes 0–3 split row 0 into column pairs 0–1, 2–3, 4–5 and 6–7. Lanes 4–7 split row 1 the same way. For lane `L`, the local row is `L / 4` (integer division) and the first column is `2 * (L % 4)`.
+
+Take lane 13. As an address provider it belongs to lanes 8–15 and points to row 5 of the bottom-left tile. As a receiver it belongs to lanes 12–15 and holds row 3, columns 2–3 **within each tile**. R0 through R3 hold one pair apiece, in the tile order shown above.
 
 ### Loading a 16x8 Patch: `ldmatrix.x2`
-`ldmatrix.x2` loads two vertically stacked $8 \times 8$ tiles.
-**Key Differences:**
-- **Active Threads:** Only the first 16 threads provide valid addresses.
-- **Ignored Threads:** Pointers from threads 16–31 are ignored by the hardware.
-- **Register Fill:** Uses the exact same logic as `x4`, but only fills 2 registers per thread instead of 4.
+In this example the pointers select two vertically stacked 8 × 8 matrices. Lanes 0–7 provide the first matrix’s eight row starts and lanes 8–15 provide the second’s. **All 32 lanes execute** and receive two 32-bit registers apiece.
+
+{{< ldmatrix-figure "x2" >}}
+
+On `sm_75`, even lanes 16–31 need valid address operands. For `.x2` they can repeat the addresses from lanes 0–15. This preserves the two-matrix mapping.
+
+Follow lane 13 again with this standard `.x2` load. It supplies `&hugeTile[13][0]`, the start of row 13. R0 receives columns 2–3 of row 3, and R1 receives columns 2–3 of row 11. The second pair sits eight rows below the first because the two tiles are stacked vertically.
+
+{{< ldmatrix-figure "x4" >}}
 
 ### `ldmatrix.trans`
 When dealing with the $B$ matrix ($D = A \times B + C$), source data often resides in global memory in row-major order. Pulling this into Shared Memory keeps it row-major, but the Tensor Core might demand column-major format.
@@ -262,13 +298,15 @@ template <typename T>
 __device__ __forceinline__ void ldmatrix_m8n8x4_trans(uint32_t* R, T* smem_ptr) {
   uint32_t smem_int_ptr = static_cast<uint32_t>(__cvta_generic_to_shared(smem_ptr));
   // Notice the `.trans` modifier added to the instruction
-  asm volatile("ldmatrix.sync.aligned.trans.m8n8.x4.shared.b16 {%0, %1, %2, %3}, [%4];\n"
+  asm volatile("ldmatrix.sync.aligned.m8n8.x4.trans.shared.b16 {%0, %1, %2, %3}, [%4];\n"
                : "=r"(R[0]), "=r"(R[1]), "=r"(R[2]), "=r"(R[3])
                : "r"(smem_int_ptr));
 }
 ```
 
-During the memory load, the hardware transposes the $8 \times 8$ matrices on the fly without using any extra instructions for transposing it.
+{{< ldmatrix-figure "transpose" >}}
+
+The row-address groups and register counts follow the [PTX ISA description of `ldmatrix`](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#warp-level-matrix-instructions-ldmatrix).
 
 ## 2. MMA: `mma.sync`
 With data in our registers, we invoke the Tensor Cores. A staple instruction is `mma.sync.aligned.m16n8k16`:
@@ -314,76 +352,99 @@ The `mma.sync` instruction returns a fragmented $16 \times 8$ tile of `half` (FP
 
 ### The Register Map
 
-Unlike the `ldmatrix` input mapping which groups the warp into 4 sets of 8 threads, the MMA output organizes the warp into **8 groups of 4 threads**. 
+The FP16 output of `mma.sync.m16n8k16` uses the same lane-to-coordinate mapping as our [standard `.x2` load of two vertically stacked tiles](#fig-x4). MMA writes the computed pairs directly into each lane’s registers. In the wrapper, `C[0]` holds the pair from the top eight rows and `C[1]` holds the pair eight rows below it.
 
-The $16 \times 8$ output fragment is logically treated as two vertically stacked $8 \times 8$ tiles: a **Top Tile** and a **Bottom Tile**. Every individual thread holds data from the identical row in *both* tiles. 
+For lane 13, the columns are still 2–3. `C[0]` holds those two results from row 3 and `C[1]` holds them from row 11. The filled cells in the diagram show where those four results belong in the output tile.
 
-Each group of 4 threads works together to completely compute specific rows.
-
-| **Group** | **Threads** | **Target Row in Top Tile** | **Target Row in Bottom Tile** |
-| --------- | ----------- | -------------------------- | ----------------------------- |
-| **0**     | 0 - 3       | Row 0                      | Row 8                         |
-| **1**     | 4 - 7       | Row 1                      | Row 9                         |
-| **2**     | 8 - 11      | Row 2                      | Row 10                        |
-| **...**   | ...         | ...                        | ...                           |
-| **7**     | 28 - 31     | Row 7                      | Row 15                        |
-
-Within a single group of 4 threads, the matrix columns are chunked into contiguous pairs. So for any given parallel row a thread group owns:
-- **Thread 0 in group:** Holds Columns 0 & 1
-- **Thread 1 in group:** Holds Columns 2 & 3
-- **Thread 2 in group:** Holds Columns 4 & 5
-- **Thread 3 in group:** Holds Columns 6 & 7
-
-Because each thread holds two adjacent columns of FP16 values per tile, they are packed into standard 32-bit registers.
-- **`C[0]`**: Packs two adjacent columns for the thread's row in the **Top Tile**.
-- **`C[1]`**: Packs two adjacent columns for the thread's row in the **Bottom Tile**.
-
+{{< ldmatrix-figure "output-fragment" >}}
 
 ## 4. Code Breakdown: MMA Helper Functions
 
-### Coordinate Resolution: `frag_get_row` and `frag_get_col`
+### From one 8 × 8 tile to `.x1`, `.x2` and `.x4` {#fragment-layouts}
 
-When dealing with a fragmented `16x8` math output, a thread holds 4 logically adjacent elements packed into 2 registers. But what are the exact row and column coordinates of those elements? The physical location depends on the thread's lane ID (`threadIdx.x % 32`) and the "logical index" (`reg_idx`, 0 to 3) of the stored fragment.
+Look at lane 13 in the [standard load diagram](#fig-x4). Switch from `.x1` to `.x2` to `.x4`. Its first pair stays at row 3, columns 2–3. Each extra tile adds a pair at **the same local coordinates**. We can calculate those coordinates once and add the origin of whichever tile we want.
 
-Let's look at `FragKind::C`, representing the output accumulator:
+The PTX suffix counts matrices. Our row pointers place the tiles down the left side of the patch first, then down the right. That choice gives us these three layouts.
 
-```c++
-template <FragKind K>
-__host__ __device__ __forceinline__
-int frag_get_row(int lane_id, int reg_idx = 0) {
-  if constexpr (K == FragKind::C)
-    return (lane_id >> 2) + (reg_idx & 2) * 4;
-// ...
-```
-
-**Breaking it down:**
-1. **`lane_id >> 2`:** This mathematically divides the thread ID by 4. Threads are organized into operating chunks of 4. This division evaluates to the thread's "Group ID" (0–7), which corresponds to the **base row** the thread operates on in the Top Tile.
-2. **`reg_idx & 2`:** The `reg_idx` (ranging 0 to 3) identifies which of the 4 partial sums the thread is evaluating. 
-   - If `reg_idx` is `0` or `1`, `reg_idx & 2` is `0`. 
-   - If `reg_idx` is `2` or `3`, `reg_idx & 2` is `2`.
-3. **`* 4`:** 
-   - For `reg_idx` 0 and 1: `0 * 4 = 0`. The evaluated row remains the base row (The Top Tile).
-   - For `reg_idx` 2 and 3: `2 * 4 = 8`. The evaluated row is shifted downward by 8 rows (The Bottom Tile).
+| Layout | Patch | Tile origins in register order | Valid `elem_idx` |
+| --- | --- | --- | --- |
+| `X1` | 8 × 8 | (0, 0) | 0–1 |
+| `X2` | 16 × 8 | (0, 0), (8, 0) | 0–3 |
+| `X4` | 16 × 16 | (0, 0), (8, 0), (0, 8), (8, 8) | 0–7 |
 
 ```c++
-template <FragKind K>
-__host__ __device__ __forceinline__
-int frag_get_col(int lane_id, int reg_idx = 0) {
-  if constexpr (K == FragKind::C)
-    return (lane_id & 3) * 2 + (reg_idx & 1);
-// ...
+enum class FragLayout { X1 = 1, X2 = 2, X4 = 4 };
+
+struct FragAddress { int row, chunk; };  // chunk counts 16-byte uint4s
+struct FragCoord   { int row, col; };    // col counts individual elements
+
+__host__ __device__ constexpr FragCoord tile_origin(int tile) {
+  return {8 * (tile % 2), 8 * (tile / 2)};
+}
 ```
 
-**Breaking it down:**
-1. **`lane_id & 3`:** This isolates the lowest 2 bits of the thread ID. This is mathematically equivalent to `lane_id % 4`. This determines the thread's horizontal position *within* its 4-thread group (the `groupLaneID` from 0 to 3).
-2. **`* 2`:** Because a thread handles an entire pair of adjacent columns, we multiply the `groupLaneID` by 2 to jump across the matrix in horizontal strides of two. (Thread 0 starts at col 0, Thread 1 starts at col 2, etc.).
-3. **`reg_idx & 1`:** The `reg_idx` dictates which exact element of the column pair we are touching.
-   - If `reg_idx` is even (`0` or `2`), `reg_idx & 1` is `0` (Left column of the pair).
-   - If `reg_idx` is odd (`1` or `3`), `reg_idx & 1` is `1` (Right column of the pair).
+`tile_origin(tile)` returns the **(row, column) of the tile’s top-left element** within the patch. For example, `tile_origin(2)` returns `(0, 8)`.
+
+If we laid two `.x2` tiles side by side, the second tile would also start at (0, 8). That choice belongs in the tile origins. The lane math inside an 8 × 8 tile stays the same.
+
+#### Which row address does a lane supply?
+
+```c++
+template <FragLayout Layout>
+__host__ __device__ constexpr FragAddress frag_get_address(int lane_id) {
+  constexpr int tiles = static_cast<int>(Layout);
+  assert(0 <= lane_id && lane_id < 32);
+  const int tile = (lane_id / 8) % tiles;
+  const auto base = tile_origin(tile);
+  return {base.row + lane_id % 8, base.col / 8};
+}
+```
+
+Eight lanes supply the eight row starts for one tile. `lane_id / 8` selects the group and `lane_id % 8` selects its row. For `.x1` and `.x2`, the extra lanes repeat valid addresses using `% tiles`, as in the [PTX guidance for older targets](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#warp-level-matrix-instructions-ldmatrix).
+
+The result indexes our `uint4` array. Each chunk spans eight FP16 columns, so the tile starting at column 8 starts at **chunk 1**.
+
+```c++
+const auto addr = frag_get_address<FragLayout::X4>(lane_id);
+ldmatrix_m8n8x4(R, &hugeTile[addr.row][addr.chunk]);
+```
+
+#### Which element does a lane hold?
+
+```c++
+template <FragLayout Layout, bool Transposed = false>
+__host__ __device__ constexpr FragCoord frag_get_coord(int lane_id, int elem_idx) {
+  constexpr int tiles = static_cast<int>(Layout);
+  assert(0 <= lane_id && lane_id < 32);
+  assert(0 <= elem_idx && elem_idx < 2 * tiles);
+  const auto base = tile_origin(elem_idx / 2);
+  const int row = lane_id / 4;
+  const int col = 2 * (lane_id % 4) + elem_idx % 2;
+  if constexpr (Transposed) {
+    return {base.row + col, base.col + row};
+  }
+  return {base.row + row, base.col + col};
+}
+```
+
+Here `elem_idx` counts individual values in the lane. Divide by two to pick a tile, then use the remainder to pick one element of the pair. Four lanes share a row, so `lane_id / 4` gives the local row and `2 * (lane_id % 4)` gives the pair’s first column.
+
+With `.trans`, we swap the local row and column **before** adding the origin. Try lane 13 with element 4. It belongs to tile 2, which starts at (0, 8). The standard load takes local (3, 2), giving (3, 10). The transposed load takes local (2, 3), giving (2, 11). Both land in R2.
+
+```c++
+const auto first = frag_get_coord<FragLayout::X1>(13, 0);        // (3, 2)
+const auto below = frag_get_coord<FragLayout::X2>(13, 2);        // (11, 2)
+const auto right = frag_get_coord<FragLayout::X4>(13, 4);        // (3, 10)
+const auto trans = frag_get_coord<FragLayout::X4, true>(13, 4);  // (2, 11)
+```
+
+{{< ldmatrix-figure "fragment-calc" >}}
+
+This is where the [MMA output map](#fig-output-fragment) pays off. The 16 × 8 accumulator uses the same coordinates as our standard `X2` layout. The wrapper can call `frag_get_coord` directly because the results already live in registers.
 
 ### Safe Element-wise Operations: `frag_apply_f16`
 
-Accumulators are sometimes modified before they are written out to memory (e.g., applying a ReLU activation, scaling by an alpha term factor, adding biases). In FP16 mode, the 4 fragments per thread are packed into two standard 32-bit registers. You cannot apply standard math operations directly to a 32-bit register containing two values.
+Suppose we want to add the row and column indices to each result. We can pass a function that updates its first argument by reference. For this example, the update is `value = value + row + col`. The helper unpacks each pair, looks up the coordinates of each element, calls `fn` twice and packs the updated values back into the register.
 
 ```c++
 template <typename Func>
@@ -391,53 +452,40 @@ __host__ __device__ __forceinline__
 void frag_apply_f16(uint32_t* C, int lane_id, Func&& fn) {
   #pragma unroll
   for (int i = 0; i < 2; ++i) {
-    half2 pair = *reinterpret_cast<half2*>(&C[i]);
+    half2 pair;
+    memcpy(&pair, &C[i], sizeof(pair));
     half lo = __low2half(pair);
     half hi = __high2half(pair);
-```
-1. **The Loop:** `i` iterates over the two 32-bit registers, `C[0]` (Top Tile bounds) and `C[1]` (Bottom Tile bounds).
-2. **Unpacking:** The raw `uint32_t` is cast and safely reinterpreted as a vectorized `half2` type. The `__low2half` and `__high2half` PTX intrinsics splinter the 32-bit integer data into two discrete and mathematically usable 16-bit `half` floats (`lo` and `hi`).
 
-```c++
-    fn(lo, frag_get_row<FragKind::C>(lane_id, i * 2),     frag_get_col<FragKind::C>(lane_id, i * 2));
-    fn(hi, frag_get_row<FragKind::C>(lane_id, i * 2 + 1), frag_get_col<FragKind::C>(lane_id, i * 2 + 1));
-```
-3. **Applying the Functor (`fn`):** The custom lambda/functor `fn` is executed on each element individually by-reference.
-   - For `lo` (Left column), the logical index `reg_idx` corresponds to `i * 2` (Evaluating to `0` or `2`). The helpers are invoked to pass the precise `(row, col)` coordinate into your lambda so your mathematical logic can be cleanly position-aware.
-   - For `hi` (Right column), `reg_idx` corresponds to `i * 2 + 1` (Evaluating to `1` or `3`).
+    const auto left  = frag_get_coord<FragLayout::X2>(lane_id, 2 * i);
+    const auto right = frag_get_coord<FragLayout::X2>(lane_id, 2 * i + 1);
+    fn(lo, left.row, left.col);
+    fn(hi, right.row, right.col);
 
-```c++
-    C[i] = *reinterpret_cast<uint32_t*>(&__halves2half2(lo, hi));
+    pair = __halves2half2(lo, hi);
+    memcpy(&C[i], &pair, sizeof(pair));
   }
 }
 ```
-4. **Repacking:** After `fn` modifies `lo` and `hi`, `__halves2half2` stitches the individual floats back together into a `half2` vector block, which is then cast back to `uint32_t` and written backward into the C array. 
+
+Try lane 13 with both values in `C[1]` set to 1. The first call adds row 11 and column 2 to give `1 + 11 + 2 = 14`. The second uses column 3, giving `1 + 11 + 3 = 15`. With FP32 accumulation the same four logical elements occupy four registers, and `frag_apply_f32` can pass each one directly to `fn`.
 
 ### Vectorized Output: `frag_store_f16`
 
-Writing the final matrix tile out to global or shared memory requires performance care. Issuing 128 individual 16-bit stores across a warp is quite inefficient. We need coalesced, wide hardware transactions to extract peak memory bandwidth out of the SM. 
+A store can use the pair’s first coordinate because the two FP16 results occupy adjacent columns. For each register, `2 * i` picks that first element.
 
 ```c++
 __device__ __forceinline__
 void frag_store_f16(const uint32_t* C, half* out, int lane_id, int stride) {
-  const int row_top    = lane_id >> 2;         // i.e., groupID
-  const int row_bottom = row_top + 8;          // Bottom Tile offset
-  const int col        = (lane_id & 3) * 2;    // i.e., groupLaneID * 2
-```
-
-1. **Calculate Base Offsets:** We re-use the same math principles from `frag_get_row` and `frag_get_col`, but we bypass calculating `reg_idx`. Because we intend to write the packed `half2` pair directly in a single operation, we only need the starting column (`col`) and the specific row for both the Top and Bottom boundary tiles.
-
-```c++
-  *reinterpret_cast<uint32_t*>(&out[row_top    * stride + col]) = C[0];
-  *reinterpret_cast<uint32_t*>(&out[row_bottom * stride + col]) = C[1];
+  #pragma unroll
+  for (int i = 0; i < 2; ++i) {
+    const auto pos = frag_get_coord<FragLayout::X2>(lane_id, 2 * i);
+    *reinterpret_cast<uint32_t*>(&out[pos.row * stride + pos.col]) = C[i];
+  }
 }
 ```
 
-2. **The Vectorized Store Cast:** The destination `half* out` represents the starting address of the output tile for this particular warp. The `stride` parameter denotes the row-to-row distance (or total width) in memory, ensuring that `row * stride` correctly drops the pointer down to subsequent rows of the full layout. `out` is typed as a pointer to `half` (16-bit memory). We cast the resulting destination memory address to a raw `uint32_t*` pointer.
-3. **Executing the Write Demand:** 
-   - We assign `C[0]` (containing 32 full bits, or two `half` values) directly against the casted `uint32_t*` address. 
-   - This forces the GPU to compile a wider **32-bit vector store instruction** traversing down to the HBM instead of issuing two sequential and slower 16-bit store instructions.
-4. **Coalescing the Hardware Warp:** Because the 4 parallel threads in an active operating group own mathematically contiguous logical column pairs in the exact same output row (Cols 0-1, 2-3, 4-5, 6-7), their simultaneous 32-bit store instructions stitch together into a single aligned 16-byte transaction.
+`stride` counts FP16 elements between successive rows. For lane 13 the stores start at offsets `3 * stride + 2` and `11 * stride + 2`. Each writes a packed 32-bit pair, so both destinations must be four-byte aligned. A four-byte-aligned base and an even stride satisfy that requirement here.
 
 ## What's Next?
 
@@ -447,3 +495,12 @@ void frag_store_f16(const uint32_t* C, half* out, int lane_id, int stride) {
 
 - NVIDIA. [*Parallel Thread Execution ISA*](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html) (PTX reference).
 - FlashInfer [`mma.cuh`](https://github.com/flashinfer-ai/flashinfer/blob/main/include/flashinfer/mma.cuh) (Apache 2.0), as adapted in [SageAttention](https://github.com/thu-ml/SageAttention).
+
+## Changelog
+
+**December 12, 2026**
+
+- Added six diagrams covering FP16 packing, standard and transposed `ldmatrix` loads, the MMA output layout, and fragment coordinates. Pick a lane and switch between `.x1`, `.x2`, and `.x4` to compare the row address it supplies with the pairs it receives.
+- Clarified why eight lanes supply row addresses for a tile while four lanes share each row’s values in a standard load. Traced lane 13 through a stacked `.x2` load and the matching MMA output layout.
+- Reworked the helpers around `FragLayout`. The interactive calculator shows each formula in `frag_get_address` and `frag_get_coord`, then substitutes the lane, layout, and element index you select.
+- Made the opening `mma` listing expandable so readers can jump straight to the walkthrough.

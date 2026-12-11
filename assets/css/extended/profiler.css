@@ -578,3 +578,16 @@ body.list { background: var(--theme); }
 @media screen and (min-width: 960px) {
     .series-nav { padding-inline-end: 8px; }
 }
+
+.post-content details:has(> .highlight) > summary {
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--entry);
+    color: var(--content);
+    cursor: pointer;
+}
+.post-content details:has(> .highlight) > summary:is(:hover, :focus-visible),
+.post-content details:has(> .highlight) > summary::marker {
+    color: var(--lane);
+}

@@ -27,6 +27,7 @@ The listing below is adapted from SageAttention's’s [`permuted_smem.cuh`](http
 
 ## The `smem_t` API
 
+{{< collapse summary="Full `smem_t` listing" >}}
 ```c++
 enum class SwizzleMode {
   k32B,
@@ -122,25 +123,22 @@ struct smem_t {
 
   static __device__ __forceinline__
   uint32_t get_a_offset(int lane_id, uint32_t base_row, uint32_t base_col) {
-    return get_permuted_offset(
-        base_row + mma::frag_get_row<mma::FragKind::A>(lane_id),
-        base_col + mma::frag_get_col<mma::FragKind::A>(lane_id));
+    const auto addr = mma::frag_get_address<mma::FragLayout::X4>(lane_id);
+    return get_permuted_offset(base_row + addr.row, base_col + addr.chunk);
   }
 
   static __device__ __forceinline__
   uint32_t get_b_offset(int lane_id, uint32_t base_row, uint32_t base_col) {
-    return get_permuted_offset(
-        base_row + mma::frag_get_row<mma::FragKind::B>(lane_id),
-        base_col);
+    const auto addr = mma::frag_get_address<mma::FragLayout::X2>(lane_id);
+    return get_permuted_offset(base_row + addr.row, base_col + addr.chunk);
   }
 
   __device__ __forceinline__
   void load_a_tile_async(int lane_id, const half* gmem_base, int gmem_ld,
                          uint32_t base_row = 0, uint32_t base_col = 0) const {
     uint32_t offset = get_a_offset(lane_id, base_row, base_col);
-    int row = mma::frag_get_row<mma::FragKind::A>(lane_id);
-    int col_b128 = mma::frag_get_col<mma::FragKind::A>(lane_id);
-    load_128b_async(offset, gmem_base + row * gmem_ld + col_b128 * 8);
+    const auto addr = mma::frag_get_address<mma::FragLayout::X4>(lane_id);
+    load_128b_async(offset, gmem_base + addr.row * gmem_ld + addr.chunk * 8);
   }
 
   __device__ __forceinline__
@@ -148,8 +146,8 @@ struct smem_t {
                          uint32_t base_row = 0, uint32_t base_col = 0) const {
     if (lane_id < 16) {
       uint32_t offset = get_b_offset(lane_id, base_row, base_col);
-      int row = mma::frag_get_row<mma::FragKind::B>(lane_id);
-      load_128b_async(offset, gmem_base + row * gmem_ld);
+      const auto addr = mma::frag_get_address<mma::FragLayout::X2>(lane_id);
+      load_128b_async(offset, gmem_base + addr.row * gmem_ld);
     }
   }
 
@@ -164,6 +162,7 @@ struct smem_t {
   }
 };
 ```
+{{< /collapse >}}
 
 ## 1. Banks and Conflicts
 

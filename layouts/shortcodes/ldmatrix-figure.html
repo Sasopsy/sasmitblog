@@ -1,0 +1,167 @@
+{{ $kind := .Get 0 }}
+<figure class="ld-figure" id="fig-{{ $kind }}" aria-labelledby="ld-title-{{ $kind }}"{{ if in (slice "x4" "transpose") $kind }} data-inspector="{{ $kind }}" data-count="{{ if eq $kind "x4" }}2{{ else }}4{{ end }}"{{ end }}>
+{{ if eq $kind "row" }}
+  <figcaption id="ld-title-row">One aligned row becomes four packed registers.</figcaption>
+  <div class="ld-label">Shared row 0 · one uint4 · 16 bytes</div>
+  <div class="ld-pack">{{ range $pair := seq 0 3 }}
+    <div><div class="ld-pair"><b>{{ mul 2 $pair }}</b><b>{{ add (mul 2 $pair) 1 }}</b></div><span>↓</span><strong>Lane {{ $pair }}</strong><small>1 × 32 bits</small></div>
+  {{ end }}</div>
+  <p>Numbers are FP16 column indices. For one untransposed 8 × 8 matrix, lane 0 supplies the row-0 address. Lanes 0–3 each receive two of its values. Row 1 goes to lanes 4–7, and the pattern continues.</p>
+{{ else if eq $kind "fragment-calc" }}
+  <figcaption id="ld-title-fragment-calc">Which row does this lane point to, and which element does it hold?</figcaption>
+  <div class="calc-inputs">
+    <div class="ld-control" role="radiogroup" aria-label="Fragment layout">
+      <span>Layout</span>
+      {{ range $count := slice 1 2 4 }}
+        <label><input type="radio" name="calc-layout" value="{{ $count }}"{{ if eq $count 4 }} checked{{ end }}> X{{ $count }}</label>
+      {{ end }}
+    </div>
+    <label class="ld-control" for="calc-lane">Warp lane <output for="calc-lane">13</output>
+      <input id="calc-lane" type="range" min="0" max="31" value="13">
+    </label>
+    <label><input type="checkbox" id="calc-trans"> .trans</label>
+  </div>
+  <div class="calc-elements" role="radiogroup" aria-label="elem_idx">
+    <span>elem_idx</span>
+    {{ range $q := seq 0 3 }}
+      <div data-pair="{{ $q }}">
+        <small>R{{ $q }}</small>
+        {{ range $idx := slice (mul 2 $q) (add (mul 2 $q) 1) }}
+          <label><input type="radio" name="calc-index" value="{{ $idx }}"{{ if eq $idx 4 }} checked{{ end }}><span>{{ $idx }}</span></label>
+        {{ end }}
+      </div>
+    {{ end }}
+  </div>
+  <div class="calc-body">
+    <div>
+      <div class="ld-label">Shared memory · tile origins (row, col)</div>
+      <div class="ld-tiles ld-quads" data-count="4" aria-hidden="true">
+        {{ range $q := slice 0 2 1 3 }}
+          <div data-tile="{{ $q }}">
+            <b>Tile {{ $q }} · ({{ mul (mod $q 2) 8 }}, {{ mul (div $q 2) 8 }})</b>
+            <div class="ld-mini">
+              {{ range $r := seq 0 7 }}{{ range $c := seq 0 7 }}
+                <i{{ if and (eq $q 1) (eq $r 5) }} class="ld-supplied"{{ else if and (eq $q 2) (eq $r 3) (eq $c 2) }} class="ld-received"{{ end }}></i>
+              {{ end }}{{ end }}
+            </div>
+          </div>
+        {{ end }}
+      </div>
+    </div>
+    <div class="calc-steps" aria-live="polite" aria-atomic="true">
+      <div class="ld-key ld-in">frag_get_address</div>
+      <small>tile = (lane_id / 8) % tiles</small>
+      <span data-step="address-tile">= (13 / 8) % 4 = 1</span>
+      <small>base = tile_origin(tile)</small>
+      <span data-step="address-base">= tile_origin(1) = (8, 0)</span>
+      <small>row = base.row + lane_id % 8</small>
+      <span data-step="address-row">= 8 + 13 % 8 = 13</span>
+      <small>chunk = base.col / 8</small>
+      <span data-step="chunk">= 0 / 8 = 0</span>
+      <small>&amp;hugeTile[row][chunk]</small>
+      <b class="ld-in" data-step="pointer">&amp;hugeTile[13][0]</b>
+      <small data-step="repeat" hidden></small>
+      <div class="ld-key ld-out">frag_get_coord</div>
+      <small>tile = elem_idx / 2</small>
+      <span data-step="reg">= 4 / 2 = 2 → R2</span>
+      <small>base = tile_origin(tile)</small>
+      <span data-step="base">= tile_origin(2) = (0, 8)</span>
+      <small>row = lane_id / 4</small>
+      <span data-step="row">= 13 / 4 = 3</span>
+      <small>col = 2 × (lane_id % 4) + elem_idx % 2</small>
+      <span data-step="col">= 2 × (13 % 4) + 4 % 2 = 2</span>
+      <div data-step="swap" hidden>
+        <small>.trans · (row, col) → (col, row)</small>
+        <span data-step="swap-values"></span>
+      </div>
+      <small data-step="sum-formula">coord = base + (row, col)</small>
+      <span data-step="sum">= (0, 8) + (3, 2) = (3, 10)</span>
+      <b class="ld-out" data-step="element">R2 · A[3, 10]</b>
+    </div>
+  </div>
+  <p>The outline marks the eight FP16 values at the row address. The filled cell is the selected element. Division rounds down, and % gives the remainder.</p>
+{{ else if eq $kind "output-fragment" }}
+  <figcaption id="ld-title-output-fragment">One lane owns the same two columns in two rows, eight rows apart.</figcaption>
+  <label class="ld-control" for="fragment-lane">Warp lane <output for="fragment-lane">13</output>
+    <input id="fragment-lane" type="range" min="0" max="31" value="13">
+  </label>
+  <div class="ld-workbench">
+    <div aria-hidden="true">
+      <div class="ld-label">16 × 8 output tile · columns 0–7</div>
+      <div class="fragment-line fragment-axis"><small>row</small>{{ range seq 0 7 }}<small>{{ . }}</small>{{ end }}</div>
+      {{ range $r := seq 0 15 }}
+        <div class="fragment-line" data-row="{{ $r }}">
+          <small>{{ $r }}</small>
+          {{ range $c := seq 0 7 }}<i{{ if and (eq (mod $r 8) 3) (in (slice 2 3) $c) }} class="fragment-owned"{{ end }}></i>{{ end }}
+        </div>
+      {{ end }}
+    </div>
+    <div class="ld-samples" aria-live="polite">
+      <span class="ld-label">Four-lane group</span>
+      <b data-group>Lanes 12–15 · rows 3, 11</b>
+      <span class="ld-key ld-out" data-register-heading>Lane 13’s packed registers</span>
+      {{ range $k := seq 0 1 }}
+        <div class="fragment-register">
+          <b>C[{{ $k }}]</b>
+          <div class="ld-pair" data-packed="{{ $k }}"><b>({{ add 3 (mul $k 8) }}, 2)</b><b>({{ add 3 (mul $k 8) }}, 3)</b></div>
+        </div>
+      {{ end }}
+      <small>Each (row, col) is one FP16 result.</small>
+    </div>
+  </div>
+  <p>The four filled cells show the FP16 results held in the selected lane’s registers. Move from lane 15 to 16 to see the next group start at column 0.</p>
+{{ else if eq $kind "x2" }}
+  <figcaption id="ld-title-x2">.x2 halves the tile count. All 32 lanes still receive data.</figcaption>
+  <div class="ld-bands" role="table" aria-label="Address and destination roles for ldmatrix.x2">
+    <div role="row"><b role="columnheader">Warp lanes</b><b role="columnheader">Supply row starts</b><b role="columnheader">Each lane receives</b></div>
+    {{ range $g := seq 0 3 }}<div role="row">
+      <span role="rowheader">{{ mul $g 8 }}–{{ add (mul $g 8) 7 }}</span>
+      <span role="cell">{{ if eq $g 0 }}Top 8 × 8{{ else if eq $g 1 }}Bottom 8 × 8{{ else }}—{{ end }}</span>
+      <span role="cell" class="ld-word">R0 + R1</span>
+    </div>{{ end }}
+  </div>
+  <p>Lane 31 contributes no unique row start. It still receives the final pair from both tiles: columns 6–7 of patch rows 7 and 15. Each packed register is two FP16 values.</p>
+{{ else if in (slice "x4" "transpose") $kind }}
+  {{ $normal := eq $kind "x4" }}
+  {{ $initialCount := cond $normal 2 4 }}
+  <figcaption id="ld-title-{{ $kind }}">{{ if $normal }}Standard load · which row does a lane supply, and which pairs does it receive?{{ else }}Transposed load · which vertical pairs land in this lane’s registers?{{ end }}</figcaption>
+  <div class="ld-control" role="radiogroup" aria-label="Load size">
+    <span>Load size</span>
+    {{ range $count := slice 1 2 4 }}
+    <label><input type="radio" name="ld-count-{{ $kind }}" value="{{ $count }}"{{ if eq $count $initialCount }} checked{{ end }}> .x{{ $count }}</label>
+    {{ end }}
+  </div>
+  <label class="ld-control" for="{{ $kind }}-lane">Warp lane <output for="{{ $kind }}-lane">13</output>
+    <input id="{{ $kind }}-lane" type="range" min="0" max="31" value="13">
+  </label>
+  <div class="ld-workbench">
+    <div>
+      <div class="ld-label">Shared-memory tiles</div>
+      <div class="ld-quads ld-tiles" aria-hidden="true">
+        {{ range $q := slice 0 2 1 3 }}
+        <div data-tile="{{ $q }}"{{ if ge $q $initialCount }} hidden{{ end }}>
+          <b>R{{ $q }}</b>
+          <div class="ld-mini">
+            {{ range $r := seq 0 7 }}{{ range $c := seq 0 7 }}
+              {{ $pairRow := cond $normal $r $c }}
+              {{ $pairCol := cond $normal $c $r }}
+              <i data-r="{{ $r }}" data-c="{{ $c }}" class="{{ if and (eq $q 1) (eq $r 5) }}ld-supplied {{ end }}{{ if and (eq $pairRow 3) (in (slice 2 3) $pairCol) }}ld-received{{ end }}"></i>
+            {{ end }}{{ end }}
+          </div>
+        </div>
+        {{ end }}
+      </div>
+    </div>
+    <div class="ld-samples" aria-live="polite">
+      <div class="ld-key ld-in">Row address supplied</div>
+      <b id="{{ $kind }}-address" data-address>&amp;hugeTile[13][0]</b>
+      <small id="{{ $kind }}-source" data-source>Row 13, columns 0–7</small>
+      <div class="ld-key ld-out">FP16 pairs received</div>
+      {{ range $q := seq 0 3 }}
+        <div class="ld-register" data-register="{{ $q }}"{{ if ge $q $initialCount }} hidden{{ end }}><b>R{{ $q }}</b><span>{{ if $normal }}A[{{ add (mul 8 (mod $q 2)) 3 }}, {{ add (mul 8 (div $q 2)) 2 }}…{{ add (mul 8 (div $q 2)) 3 }}]{{ else }}A[{{ add (mul 8 (mod $q 2)) 2 }}…{{ add (mul 8 (mod $q 2)) 3 }}, {{ add (mul 8 (div $q 2)) 3 }}]{{ end }}</span></div>
+      {{ end }}
+    </div>
+  </div>
+  <p>An outlined row marks the address supplied by the selected lane. Each filled {{ if $normal }}horizontal{{ else }}vertical{{ end }} pair lands in one of that lane’s registers.</p>
+{{ end }}
+</figure>
