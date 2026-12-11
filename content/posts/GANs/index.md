@@ -1,6 +1,8 @@
 +++
 title = 'Generative Adversarial Networks'
 date = 2024-04-12T02:49:45+05:30
+topic = "Generative models"
+traceLabel = "GANs"
 draft = false
 math = true
 ShowToc= true

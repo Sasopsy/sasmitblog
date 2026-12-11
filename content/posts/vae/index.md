@@ -1,6 +1,8 @@
 +++
 title = 'Variational Autoencoders'
 date = 2024-04-10T23:41:23+05:30
+topic = "Generative models"
+traceLabel = "VAE"
 draft = false
 math = true
 ShowToc= true

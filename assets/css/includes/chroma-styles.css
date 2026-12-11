@@ -1,0 +1,16 @@
+/* Hugo's Chroma token classes, shared by both reading themes. */
+.chroma .line { display: flex; }
+.chroma :is(.k, .kc, .kd, .kn, .kp, .kr, .kw, .ow, .cp) {
+    color: var(--lane, var(--trace));
+}
+.chroma :is(.kt, .nb, .nc, .nf, .fm, .nd, .nt) {
+    color: var(--syntax-type);
+}
+.chroma :is(.l, .m, .mb, .mf, .mh, .mi, .il, .mo, .s, .sa, .sb, .sc, .dl, .s2, .se, .sh, .si, .sx, .sr, .s1, .ss, .cpf) {
+    color: var(--syntax-literal);
+}
+.chroma :is(.c, .ch, .cm, .c1, .cs, .sd) {
+    color: var(--secondary);
+    font-style: italic;
+}
+.chroma .hl { background: color-mix(in srgb, var(--lane) 10%, var(--entry)); }

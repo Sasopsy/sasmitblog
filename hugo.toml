@@ -4,6 +4,11 @@ title = "Sasmit's Blog"
 theme = ["PaperMod"]
 
 [markup]
+  [markup.highlight]
+    noClasses = false
+  [markup.tableOfContents]
+    startLevel = 1
+    endLevel = 6
   [markup.goldmark]
     [markup.goldmark.extensions]
       [markup.goldmark.extensions.passthrough]
@@ -13,16 +18,23 @@ theme = ["PaperMod"]
           inline = [['\(', '\)']] 
 [params]
   math = true
-  ShowShareButtons = true
+  UseHugoToc = true
+  defaultTheme = "dark"
+  topicOrder = ["GPU programming", "Generative models", "Deep Learning"]
+  ShowShareButtons = false
   author = ["Sasmit Datta"]
   ShowCodeCopyButtons = true
   ShowReadingTime= true
 
 
 
-[params.homeInfoParams]
-Title = "Hi! Welcome to Sasmit's Blog ..."
-Content = "This is just a page where I document my learning notes."
+[params.label]
+  text = "Sasmit Datta"
+
+[[menu.main]]
+  name = "Archive"
+  pageRef = "/archives"
+  weight = 1
 
 [[params.socialIcons]]
 name = "github"

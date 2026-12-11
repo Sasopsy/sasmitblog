@@ -1,6 +1,11 @@
 +++
 title = 'Road to Flash Attention 2: ldmatrix and MMA'
 date = 2026-04-11T12:00:00+05:30
+topic = "GPU programming"
+seriesName = "Road to Flash Attention"
+seriesTitle = "ldmatrix and MMA"
+topicOrder = 2
+traceLabel = "MMA"
 draft = false
 math = true
 ShowToc = true

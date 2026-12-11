@@ -1,3 +1,4 @@
+{{- if and .IsPage (eq .Type "posts") }}
 {{- /* Mermaid: ```mermaid fences use layouts/_default/_markup/render-codeblock-mermaid.html */ -}}
 <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js" crossorigin="anonymous"></script>
 <script>
@@ -18,3 +19,4 @@
     runMermaid();
   }
 </script>
+{{- end }}

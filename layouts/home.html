@@ -1,0 +1,59 @@
+{{ define "main" }}
+  {{ $posts := where site.RegularPages.ByDate.Reverse "Type" "posts" }}
+  {{ $posts = where $posts "Params.hiddenInHomeList" "!=" true }}
+  {{ $topics := site.Params.topicOrder | default slice }}
+  {{ range $posts }}
+    {{ $topics = $topics | append (.Params.topic | default "Other writing") }}
+  {{ end }}
+  {{ $groups := slice }}
+  {{ range uniq $topics }}
+    {{ $topic := . }}
+    {{ $pages := where $posts "Params.topic" $topic }}
+    {{ if eq $topic "Other writing" }}
+      {{ $pages = union $pages (where $posts "Params.topic" nil) }}
+    {{ end }}
+    {{ with $pages }}
+      {{ $ordered := .ByDate.Reverse }}
+      {{ if where . "Params.topicOrder" "ne" nil }}
+        {{ $ordered = .ByParam "topicOrder" }}
+      {{ end }}
+      {{ $groups = $groups | append (dict "title" $topic "pages" $ordered) }}
+    {{ end }}
+  {{ end }}
+
+  <section class="writing-index" aria-labelledby="writing-title">
+    <header class="index-header">
+      <h1 id="writing-title">Writing by topic</h1>
+      {{ with $groups }}
+        <nav class="article-trace" aria-label="Article trace">
+          {{ range . }}
+            <div class="trace-lane" data-topic="{{ .title | anchorize }}" role="group" aria-label="{{ .title }}">
+              {{ range .pages }}
+                <a href="{{ .RelPermalink }}" aria-label="{{ .Title }}" title="{{ .Title }}">
+                  <span>{{ .Params.traceLabel | default .LinkTitle }}</span>
+                </a>
+              {{ end }}
+            </div>
+          {{ end }}
+          <p class="trace-caption">{{ len $posts }} articles · {{ len . }} topics</p>
+        </nav>
+      {{ end }}
+    </header>
+    {{ range $groups }}
+      <details id="{{ .title | anchorize }}" class="topic-group" data-topic="{{ .title | anchorize }}" open>
+        <summary>
+          <span class="topic-label">{{ .title }}</span>
+          <span class="topic-count">{{ len .pages }} {{ cond (eq (len .pages) 1) "post" "posts" }}</span>
+        </summary>
+        <ul class="topic-posts">
+          {{ range .pages }}
+            <li><a href="{{ .RelPermalink }}">{{ .Title }}</a></li>
+          {{ end }}
+        </ul>
+      </details>
+    {{ end }}
+    {{ partial "social_icons.html" (dict) }}
+  </section>
+  {{ $trace := resources.Get "js/article-trace.js" | minify | fingerprint }}
+  <script src="{{ $trace.RelPermalink }}" defer></script>
+{{ end }}

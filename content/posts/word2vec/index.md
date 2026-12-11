@@ -1,6 +1,8 @@
 +++
 title = 'Word2vec'
 date = 2024-04-11T22:54:10+05:30
+topic = "Deep Learning"
+traceLabel = "Word2vec"
 draft = false
 math = true
 ShowToc= true

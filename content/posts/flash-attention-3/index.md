@@ -1,6 +1,11 @@
 +++
 title = 'Road to Flash Attention 3: Permuted Shared Memory'
 date = 2026-04-12T12:00:00+05:30
+topic = "GPU programming"
+seriesName = "Road to Flash Attention"
+seriesTitle = "Permuted Shared Memory"
+topicOrder = 3
+traceLabel = "Swizzle"
 draft = false
 math = true
 ShowToc = true

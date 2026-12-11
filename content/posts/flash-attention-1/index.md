@@ -1,6 +1,11 @@
 +++
 title = 'Road to Flash Attention 1: Shared Memory'
 date = 2026-04-04T12:00:00+05:30
+topic = "GPU programming"
+seriesName = "Road to Flash Attention"
+seriesTitle = "Shared Memory"
+topicOrder = 1
+traceLabel = "Shared mem"
 draft = false
 math = true
 ShowToc = true

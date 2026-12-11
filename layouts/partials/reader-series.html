@@ -1,0 +1,17 @@
+{{ with .Params.seriesName }}
+  {{ $name := . }}
+  {{ $parts := (where site.RegularPages "Params.seriesName" $name).ByParam "topicOrder" }}
+  <nav class="series-nav" aria-label="{{ $name }} series">
+    <h2>{{ $name }}</h2>
+    <ol>
+      {{ range $i, $part := $parts }}
+        <li>
+          {{ if eq $.RelPermalink $part.RelPermalink }}<span aria-current="page">{{ else }}<a href="{{ $part.RelPermalink }}">{{ end }}
+            <span class="part-number">{{ printf "%02d" (add $i 1) }}</span>
+            {{ $part.Params.seriesTitle | default $part.Title }}
+          {{ if eq $.RelPermalink $part.RelPermalink }}</span>{{ else }}</a>{{ end }}
+        </li>
+      {{ end }}
+    </ol>
+  </nav>
+{{ end }}

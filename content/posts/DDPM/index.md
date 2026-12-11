@@ -1,6 +1,8 @@
 +++
 title = 'The Math of DDPMs'
 date = 2024-04-24T18:47:49+05:30
+topic = "Generative models"
+traceLabel = "DDPM"
 draft = false
 math = true
 ShowToc= true

@@ -2,13 +2,18 @@
 {{- errorf "=> hugo v0.112.4 or greater is required for hugo-PaperMod to build " }}
 {{- end -}}
 
+{{- $isPost := and .IsPage (eq .Type "posts") -}}
 <!DOCTYPE html>
-<html lang="{{ site.Language }}" dir="{{ .Language.LanguageDirection | default "auto" }}">
+<html data-theme="{{ site.Params.defaultTheme | default `auto` }}" lang="{{ site.Language }}" dir="{{ .Language.LanguageDirection | default "auto" }}">
 
 <head>
     {{- partial "head.html" . }}
-    {{ if .Param "math" }}
+    {{ if and $isPost (.Param "math") }}
         {{ partialCached "math.html" . }}
+    {{ end }}
+    {{ if $isPost }}
+        {{ $reader := resources.Get "js/section-trace.js" | minify | fingerprint }}
+        <script src="{{ $reader.RelPermalink }}" defer></script>
     {{ end }}
 </head>
 
@@ -21,10 +26,18 @@
 {{- end -}}
 " id="top">
     {{- partialCached "header.html" . .Page -}}
-    <main class="main">
+    <main class="main"{{ if $isPost }} data-topic="{{ .Params.topic | default "Other writing" | anchorize }}"{{ end }}>
+        {{ if $isPost }}
+          {{ $topic := .Params.topic | default "Other writing" }}
+          <nav class="reader-path" aria-label="Article topic">
+            <a href="{{ site.Home.RelPermalink }}">Writing</a><span aria-hidden="true">/</span>
+            <a href="{{ site.Home.RelPermalink }}#{{ $topic | anchorize }}">{{ $topic }}</a>
+          </nav>
+          {{ partial "reader-series.html" . }}
+        {{ end }}
         {{- block "main" . }}{{ end }}
     </main>
-    {{ partialCached "footer.html" . .Layout .Kind (.Param "hideFooter") (.Param "ShowCodeCopyButtons") -}}
+    {{ partialCached "footer.html" . .Layout .Kind .Type (.Param "hideFooter") (.Param "ShowCodeCopyButtons") -}}
 </body>
 
 </html>
