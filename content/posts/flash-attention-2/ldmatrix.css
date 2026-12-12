@@ -124,3 +124,11 @@
     .calc-elements > span { flex-basis: 100%; }
     .calc-body .ld-quads b { font-size: .72rem; }
 }
+
+@media (pointer: coarse), (width < 960px) {
+    .ld-control label, .calc-inputs > label { display: flex; align-items: center; gap: 4px; min-height: 44px; }
+    .ld-control label { min-width: 44px; }
+    .ld-control[role="radiogroup"] { gap: 6px; }
+    .ld-control input[type="range"] { height: 44px; }
+    .calc-elements label span { min-height: 44px; align-content: center; }
+}

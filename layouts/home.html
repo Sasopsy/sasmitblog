@@ -1,29 +1,14 @@
 {{ define "main" }}
   {{ $posts := where site.RegularPages.ByDate.Reverse "Type" "posts" }}
   {{ $posts = where $posts "Params.hiddenInHomeList" "!=" true }}
-  {{ $topics := site.Params.topicOrder | default slice }}
-  {{ range $posts }}
-    {{ $topics = $topics | append (.Params.topic | default "Other writing") }}
-  {{ end }}
-  {{ $groups := slice }}
-  {{ range uniq $topics }}
-    {{ $topic := . }}
-    {{ $pages := where $posts "Params.topic" $topic }}
-    {{ if eq $topic "Other writing" }}
-      {{ $pages = union $pages (where $posts "Params.topic" nil) }}
-    {{ end }}
-    {{ with $pages }}
-      {{ $ordered := .ByDate.Reverse }}
-      {{ if where . "Params.topicOrder" "ne" nil }}
-        {{ $ordered = .ByParam "topicOrder" }}
-      {{ end }}
-      {{ $groups = $groups | append (dict "title" $topic "pages" $ordered) }}
-    {{ end }}
-  {{ end }}
+  {{ $groups := partial "topic-groups.html" $posts }}
 
   <section class="writing-index" aria-labelledby="writing-title">
     <header class="index-header">
-      <h1 id="writing-title">Writing by topic</h1>
+      <div class="index-intro">
+        <h1 id="writing-title">Sasmit’s Blog</h1>
+        <p>Notes on GPU kernels, ML systems, and the math behind generative models.</p>
+      </div>
       {{ with $groups }}
         <nav class="article-trace" aria-label="Article trace">
           {{ range . }}
@@ -45,11 +30,13 @@
           <span class="topic-label">{{ .title }}</span>
           <span class="topic-count">{{ len .pages }} {{ cond (eq (len .pages) 1) "post" "posts" }}</span>
         </summary>
-        <ul class="topic-posts">
-          {{ range .pages }}
-            <li><a href="{{ .RelPermalink }}">{{ .Title }}</a></li>
-          {{ end }}
-        </ul>
+        {{ range .pages.GroupByParam "seriesName" }}
+          <h2>{{ .Key }}</h2>
+          {{ partial "topic-posts.html" (.Pages.ByParam "topicOrder") }}
+        {{ end }}
+        {{ with where .pages "Params.seriesName" nil }}
+          {{ partial "topic-posts.html" . }}
+        {{ end }}
       </details>
     {{ end }}
     {{ partial "social_icons.html" (dict) }}

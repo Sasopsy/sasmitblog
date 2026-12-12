@@ -57,9 +57,9 @@ In practice, the given algorithm may not provide sufficient gradient for the gen
 
 Going deeper into why,
 $$\frac{d\log(1-D(G(\mathbf{z})))}{dD(G(\mathbf{z}))}=-\frac{1}{1-D(G(\mathbf{z}))}\approx-1 \space\space.$$
-In the final layer of $D$, we apply [sigmoid](Logistic%20Regression.md#Math#Formulation) to get a probability score
+In the final layer of $D$, we apply sigmoid to get a probability score
 $$D(G(\mathbf{z}))=\sigma(\hat{\mathbf{y}}) \space\space,$$
-where $\hat{\mathbf{y}}$ is the pre-activation prediction of our discriminator and $\sigma(x)$ is the sigmoid activation function. Taking the [derivative](Logistic%20Regression.md#Math#Gradient%20Descent#Sigmoid)
+where $\hat{\mathbf{y}}$ is the pre-activation prediction of our discriminator and $\sigma(x)$ is the sigmoid activation function. Taking the derivative
 $$\frac{dD(G(\mathbf{z}))}{d\hat{\mathbf{y}}}=\sigma(\hat{\mathbf{y}})(1-\sigma(\hat{\mathbf{y}}))=D(G(\mathbf{z}))\left[1-D(G(\mathbf{z}))\right] \space\space .$$
 Since, $D(G(\mathbf{z})) \approx 0$,
 $$\frac{dD(G(\mathbf{z}))}{d\hat{\mathbf{y}}}\approx0 \space\space.$$

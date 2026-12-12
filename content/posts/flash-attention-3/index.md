@@ -12,18 +12,13 @@ ShowToc = true
 aliases = ['/posts/flasht-attention-3/']
 +++
 
-You can find Part 1 [here](../flash-attention-1/) and Part 2 [here](../flash-attention-2/).
-
 ## Introduction
 
-This is **Part 3** of the series.
+Why can `ldmatrix` slow down even when the tile is already in shared memory? We’ll trace a bank conflict and see how `permuted_smem.cuh` uses XOR to spread accesses across the 32 banks.
 
-- **[Part 1](../flash-attention-1/)** — `cp.async`: shared memory and how to fill it without stalling SMs.
-- **[Part 2](../flash-attention-2/)** — **`ldmatrix`** and **`mma.sync`**: load fragments from shared memory into warp registers and run Tensor Core MMA.
+[See how the swizzle rearranges a tile](#visualizing-the-swizzle).
 
-Part 3 closes a gap Part 2 left open: **`ldmatrix` can bank-conflict** if shared memory is laid out naively. **`permuted_smem.cuh`** XOR-swizzles tile storage so warp-wide `ldmatrix` / `cp.async` traffic spreads across all 32 shared-memory banks.
-
-The listing below is adapted from SageAttention's’s [`permuted_smem.cuh`](https://github.com/flashinfer-ai/flashinfer/blob/main/include/flashinfer/permuted_smem.cuh) (as used in [SageAttention](https://github.com/thu-ml/SageAttention); Apache 2.0), stripped to the device-side helpers the post walks through.
+The listing below is adapted from FlashInfer’s [`permuted_smem.cuh`](https://github.com/flashinfer-ai/flashinfer/blob/main/include/flashinfer/permuted_smem.cuh) (as used in [SageAttention](https://github.com/thu-ml/SageAttention); Apache 2.0), stripped to the device-side helpers the post walks through.
 
 ## The `smem_t` API
 

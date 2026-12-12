@@ -1,0 +1,40 @@
+{{ define "main" }}
+  {{ $posts := where site.RegularPages.ByDate.Reverse "Type" "posts" }}
+  {{ $groups := partial "topic-groups.html" $posts }}
+  <section class="timeline" aria-labelledby="archive-title">
+    <header class="timeline-header">
+      <h1 id="archive-title">{{ .Title }}</h1>
+      <span class="timeline-count" role="status">{{ len $posts }} {{ cond (eq (len $posts) 1) "article" "articles" }}</span>
+    </header>
+    <div class="topic-filters" role="group" aria-label="Filter articles by topic" hidden>
+      <button type="button" aria-pressed="true">All topics</button>
+      {{ range $groups }}
+        <button type="button" data-topic="{{ .title | anchorize }}" aria-pressed="false">{{ .title }}</button>
+      {{ end }}
+    </div>
+    {{ range $posts.GroupByDate "2006" }}
+      {{ $year := .Key }}
+      <section class="timeline-year" aria-labelledby="{{ $year }}">
+        <h2 id="{{ $year }}"><a href="#{{ $year }}">{{ $year }}</a></h2>
+        <ol>
+          {{ range .Pages.GroupByDate "January" }}
+            {{ $month := .Key }}
+            {{ range $i, $post := .Pages }}
+              {{ $topic := $post.Params.topic | default "Other writing" }}
+              <li data-topic="{{ $topic | anchorize }}"{{ if eq $i 0 }} id="{{ $year }}-{{ $month }}"{{ end }}>
+                <a href="{{ $post.RelPermalink }}" title="{{ $post.Title }}" aria-label="{{ $post.Title }}, {{ $topic }}, {{ $post.Date.Format "January 2, 2006" }}, {{ $post.ReadingTime }} min">
+                  <time datetime="{{ $post.Date.Format "2006-01-02" }}">{{ $post.Date.Format "Jan 02" }}</time>
+                  <span class="timeline-marker" title="{{ $topic }}"></span>
+                  <span class="index-title">{{ $post.Params.seriesTitle | default $post.LinkTitle }}</span>
+                  <span class="reading-time">{{ $post.ReadingTime }} min</span>
+                </a>
+              </li>
+            {{ end }}
+          {{ end }}
+        </ol>
+      </section>
+    {{ end }}
+  </section>
+  {{ $filter := resources.Get "js/archive.js" | minify | fingerprint }}
+  <script src="{{ $filter.RelPermalink }}" defer></script>
+{{ end }}

@@ -1,5 +1,5 @@
 {{ $kind := .Get 0 }}
-<figure class="copy-figure" id="fig-{{ $kind }}" aria-labelledby="cap-{{ $kind }}">
+<figure class="copy-figure" id="fig-{{ $kind }}" data-label="{{ index site.Params.figureLabels $kind }}" data-part="{{ .Page.Params.topicOrder }}" aria-labelledby="cap-{{ $kind }}">
 {{ if eq $kind "paths" }}
   <figcaption id="cap-paths">cp.async copies 16 bytes straight from global to shared.</figcaption>
   <div class="cf-route">

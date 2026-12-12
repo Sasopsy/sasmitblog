@@ -28,6 +28,13 @@ theme = ["PaperMod"]
 
 
 
+[params.assets]
+  favicon = "favicon.ico?v=2"
+  favicon16x16 = "favicon-16x16.png?v=2"
+  favicon32x32 = "favicon-32x32.png?v=2"
+  apple_touch_icon = "apple-touch-icon.png?v=2"
+  safari_pinned_tab = "safari-pinned-tab.svg?v=2"
+
 [params.label]
   text = "Sasmit Datta"
 
@@ -43,3 +50,25 @@ url = "https://github.com/Sasopsy"
 [[params.socialIcons]]
 name = "linkedin"
 url = "https://www.linkedin.com/in/sasmit-datta-92695b248/"
+
+[[menu.main]]
+  name = "Figures"
+  pageRef = "/figures"
+  weight = 2
+
+[outputs]
+  home = ["HTML", "RSS", "JSON"]
+
+[params.figureLabels]
+  paths = "Global to shared memory"
+  lanes = "Warp-to-tile mapping"
+  prefetch = "L2 prefetch size"
+  edge = "Boundary fills"
+  groups = "Commit and wait"
+  pipeline = "Three-stage pipeline"
+  row = "Packing FP16 pairs"
+  x2 = "Half-warp addresses"
+  x4 = "Standard load"
+  transpose = "Transposed load"
+  output-fragment = "MMA output registers"
+  fragment-calc = "Fragment coordinates"

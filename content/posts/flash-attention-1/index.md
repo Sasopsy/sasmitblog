@@ -12,13 +12,11 @@ ShowToc = true
 aliases = ['/posts/flasht-attention-1/']
 +++
 
-You can find Part 2 [here](../flash-attention-2/) and Part 3 [here](../flash-attention-3)
-
 ## Introduction
 
-This post is the first in a short series that builds toward writing a Flash Attention–style kernel. 
+How can a kernel load the next tile while the Tensor Cores work on the current one? We’ll use PTX `cp.async` to copy data from global to shared memory and build a pipeline for a Flash Attention–style kernel.
 
-Here the focus is PTX: the async copy family (`cp.async`, …) that production attention kernels lean on to pipeline global→shared loads.
+[Trace a warp’s copies](#fig-lanes) or [step through the pipeline](#fig-pipeline).
 
 The C++ below is taken from `cp_async.cuh` from the [**SageAttention**](https://github.com/thu-ml/SageAttention) repo, stripped down to the PTX bodies; no architecture guards, no host-side fallbacks.
 

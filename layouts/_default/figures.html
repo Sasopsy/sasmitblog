@@ -1,0 +1,23 @@
+{{ define "main" }}
+  {{ $posts := partial "figure-posts.html" . }}
+  <div class="gallery" data-topic="gpu-programming">
+    <header>
+      <h1>{{ .Title }}</h1>
+      <p>{{ .Description }}</p>
+    </header>
+    <div class="gallery-layout">
+      <nav aria-label="Figure index"></nav>
+      <div class="post-content">
+        {{ range $posts }}
+          {{ $post := . }}
+          {{ range findRE "(?s)<figure class=\"(copy|ld)-figure\".*?</figure>" .Content }}
+            <section class="gallery-item">
+              {{ . | safeHTML }}
+              <a class="figure-source" href="{{ $post.RelPermalink }}">Read Part {{ $post.Params.topicOrder }} · {{ $post.Params.seriesTitle }} →</a>
+            </section>
+          {{ end }}
+        {{ end }}
+      </div>
+    </div>
+  </div>
+{{ end }}

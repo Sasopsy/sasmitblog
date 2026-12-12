@@ -26,6 +26,7 @@
 {{- end -}}
 " id="top">
     {{- partialCached "header.html" . .Page -}}
+    {{ partial "search-dialog.html" . }}
     <main class="main"{{ if $isPost }} data-topic="{{ .Params.topic | default "Other writing" | anchorize }}"{{ end }}>
         {{ if $isPost }}
           {{ $topic := .Params.topic | default "Other writing" }}

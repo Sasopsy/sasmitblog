@@ -12,16 +12,14 @@ ShowToc = true
 aliases = ['/posts/flasht-attention-2/']
 +++
 
-You can find Part 1 [here](../flash-attention-1/) and Part 3 [here](../flash-attention-3/)
-
 ## Introduction
 
-This is **Part 2** of the series that started with [Road to Flash Attention 1: Shared Memory](../flash-attention-1/). In Part 1 we looked at **shared memory**.
+How does a warp move a tile from shared memory into registers, and where do the results of `mma.sync` land? Follow lane 13 through both operations, or [try the interactive load diagram](#fig-x4).
 
-Part 2 is where we walk through:
+We’ll use two instructions:
 
-1. **`ldmatrix`** — warp-coherent loads from shared memory into those fragments.
-2. **`mma.sync`** — the `m16n8k16` style matrix multiply–accumulate that consumes those fragments, plus how the accumulator is laid out and how helpers in `mma.cuh` map lanes to matrix coordinates.
+1. **`ldmatrix`** — loads tiles from shared memory into the warp’s registers.
+2. **`mma.sync`** — multiplies the loaded fragments and accumulates the result. We’ll map each lane’s output registers back to matrix coordinates for the `m16n8k16` shape.
 
 The big listing below is adapted from **`mma.cuh`** in [**FlashInfer**](https://github.com/flashinfer-ai/flashinfer) (as used by [**SageAttention**](https://github.com/thu-ml/SageAttention)).
 

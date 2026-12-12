@@ -15,7 +15,7 @@ document.querySelector(".cf-maps").addEventListener("click", event => {
     const cell = event.target.closest("[data-lane]");
     if (cell) {
         laneChoice.value = cell.dataset.lane;
-        showLane();
+        laneChoice.dispatchEvent(new Event("input", {bubbles: true}));
     }
 });
 

@@ -1,8 +1,16 @@
-{{ if .HasShortcode "copy-figure" }}
-  {{ with .Resources.Get "copy-figures.css" }}<link rel="stylesheet" href="{{ .RelPermalink }}">{{ end }}
-  {{ with .Resources.Get "copy-figures.js" }}<script defer src="{{ .RelPermalink }}"></script>{{ end }}
+{{- $icon := resources.Get "favicon.svg" | fingerprint "sha256" -}}
+<link rel="icon" type="image/svg+xml" sizes="any" href="{{ $icon.RelPermalink }}">
+{{ $posts := slice . }}
+{{ if eq .Layout "figures" }}{{ $posts = partial "figure-posts.html" . }}{{ end }}
+{{ $hasFigures := false }}
+{{ range $posts }}
+  {{ if or (.HasShortcode "copy-figure") (.HasShortcode "ldmatrix-figure") }}
+    {{ $hasFigures = true }}
+    {{ range .Resources.Match "*.css" }}<link rel="stylesheet" href="{{ .RelPermalink }}">{{ end }}
+    {{ range .Resources.Match "*.js" }}<script defer src="{{ .RelPermalink }}"></script>{{ end }}
+  {{ end }}
 {{ end }}
-{{ if .HasShortcode "ldmatrix-figure" }}
-  {{ with .Resources.Get "ldmatrix.css" }}<link rel="stylesheet" href="{{ .RelPermalink }}">{{ end }}
-  {{ with .Resources.Get "ldmatrix.js" }}<script defer src="{{ .RelPermalink }}"></script>{{ end }}
+{{ if $hasFigures }}
+  {{ $tools := resources.Get "js/figures.js" | minify | fingerprint }}
+  <script defer src="{{ $tools.RelPermalink }}"></script>
 {{ end }}

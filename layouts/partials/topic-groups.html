@@ -1,0 +1,21 @@
+{{ $posts := . }}
+{{ $topics := site.Params.topicOrder | default slice }}
+{{ range $posts }}
+  {{ $topics = $topics | append (.Params.topic | default "Other writing") }}
+{{ end }}
+{{ $groups := slice }}
+{{ range uniq $topics }}
+  {{ $topic := . }}
+  {{ $pages := where $posts "Params.topic" $topic }}
+  {{ if eq $topic "Other writing" }}
+    {{ $pages = union $pages (where $posts "Params.topic" nil) }}
+  {{ end }}
+  {{ with $pages }}
+    {{ $ordered := .ByDate.Reverse }}
+    {{ if where . "Params.topicOrder" "ne" nil }}
+      {{ $ordered = .ByParam "topicOrder" }}
+    {{ end }}
+    {{ $groups = $groups | append (dict "title" $topic "pages" $ordered) }}
+  {{ end }}
+{{ end }}
+{{ return $groups }}

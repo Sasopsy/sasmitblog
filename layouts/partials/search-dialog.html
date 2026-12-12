@@ -1,0 +1,10 @@
+<dialog class="search-dialog" aria-label="Search the blog" data-index="{{ "index.json" | relURL }}">
+  <div class="search-row">
+    <input type="search" placeholder="Search posts, sections and terms…" aria-label="Search posts, sections and terms" autocomplete="off" autofocus>
+    <button type="button" aria-label="Close search">Esc</button>
+  </div>
+  <p role="status"></p>
+  <div class="search-results"></div>
+</dialog>
+{{ $script := resources.Get "js/search.js" | minify | fingerprint }}
+<script defer src="{{ $script.RelPermalink }}"></script>

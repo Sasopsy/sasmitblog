@@ -1,5 +1,5 @@
 {{ $kind := .Get 0 }}
-<figure class="ld-figure" id="fig-{{ $kind }}" aria-labelledby="ld-title-{{ $kind }}"{{ if in (slice "x4" "transpose") $kind }} data-inspector="{{ $kind }}" data-count="{{ if eq $kind "x4" }}2{{ else }}4{{ end }}"{{ end }}>
+<figure class="ld-figure" id="fig-{{ $kind }}" data-label="{{ index site.Params.figureLabels $kind }}" data-part="{{ .Page.Params.topicOrder }}" aria-labelledby="ld-title-{{ $kind }}"{{ if in (slice "x4" "transpose") $kind }} data-inspector="{{ $kind }}" data-count="{{ if eq $kind "x4" }}2{{ else }}4{{ end }}"{{ end }}>
 {{ if eq $kind "row" }}
   <figcaption id="ld-title-row">One aligned row becomes four packed registers.</figcaption>
   <div class="ld-label">Shared row 0 · one uint4 · 16 bytes</div>

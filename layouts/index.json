@@ -1,0 +1,20 @@
+{{- $items := slice -}}
+{{- range where site.RegularPages.ByDate.Reverse "Type" "posts" -}}
+  {{- $post := . -}}
+  {{- $body := replaceRE "(?s)<pre.*?</pre>" "" .Content -}}
+  {{- $chunks := split (replaceRE "<h[1-6] " "␞<h " $body) "␞" -}}
+  {{- $items = $items | append (dict "name" .Title "group" .Params.topic "url" .RelPermalink "text" (index $chunks 0 | plainify | htmlUnescape)) -}}
+  {{- range after 1 $chunks -}}
+    {{- $heading := index (split . "</h") 0 -}}
+    {{- $id := replaceRE "^.*?id=\"([^\"]+)\".*$" "$1" $heading -}}
+    {{- $name := $heading | plainify | htmlUnescape -}}
+    {{- $text := . | plainify | htmlUnescape | replaceRE "\\s+" " " -}}
+    {{- $items = $items | append (dict "name" $name "group" $post.Title "url" (printf "%s#%s" $post.RelPermalink $id) "text" $text) -}}
+  {{- end -}}
+{{- end -}}
+{{- range site.RegularPages -}}
+  {{- if in (slice "archives" "figures") .Layout -}}
+    {{- $items = $items | append (dict "name" .Title "group" "Navigation" "url" .RelPermalink "text" .Description) -}}
+  {{- end -}}
+{{- end -}}
+{{- $items | jsonify -}}

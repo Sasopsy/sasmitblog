@@ -1,0 +1,13 @@
+<ul class="topic-posts">
+  {{ range $i, $post := . }}
+    <li>
+      <a href="{{ $post.RelPermalink }}" aria-label="{{ $post.Title }}">
+        {{ if $post.Params.seriesName }}
+          <span class="chapter-number">{{ printf "%02d" (add $i 1) }}</span>
+        {{ end }}
+        <span class="index-title">{{ $post.Params.seriesTitle | default $post.LinkTitle }}</span>
+        <span class="reading-time">{{ $post.ReadingTime }} min</span>
+      </a>
+    </li>
+  {{ end }}
+</ul>
