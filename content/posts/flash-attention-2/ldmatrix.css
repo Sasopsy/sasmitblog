@@ -83,8 +83,8 @@
 .fragment-line i { height: 13px; background: var(--tertiary); }
 .fragment-line[data-row="8"] { padding-top: 5px; border-top: 1px solid var(--border); }
 .fragment-line .fragment-owned { background: var(--lane); }
-.fragment-register { display: grid; grid-template-columns: 4.5ch 1fr; align-items: center; gap: 4px; }
-.fragment-register > b { color: var(--lane); }
+.fragment-register { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 4px; }
+.fragment-register > b { color: var(--lane); white-space: nowrap; }
 
 #fig-fragment-calc { container-type: inline-size; }
 .calc-inputs, .calc-elements { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }

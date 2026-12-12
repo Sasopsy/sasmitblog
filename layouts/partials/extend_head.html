@@ -6,7 +6,7 @@
 {{ range $posts }}
   {{ if or (.HasShortcode "copy-figure") (.HasShortcode "ldmatrix-figure") }}
     {{ $hasFigures = true }}
-    {{ range .Resources.Match "*.css" }}<link rel="stylesheet" href="{{ .RelPermalink }}">{{ end }}
+    {{ range .Resources.Match "*.css" }}<link rel="stylesheet" href="{{ (. | fingerprint).RelPermalink }}">{{ end }}
     {{ range .Resources.Match "*.js" }}<script defer src="{{ .RelPermalink }}"></script>{{ end }}
   {{ end }}
 {{ end }}
