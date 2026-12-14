@@ -1,0 +1,41 @@
+<div class="si-head">
+  <button type="button" data-prev aria-label="Previous step">← Prev</button>
+  <b data-current></b>
+  <button type="button" data-next aria-label="Next step">Next →</button>
+</div>
+<div class="ra-line si-schedule">
+  <div aria-hidden="true"><b>step_idx</b><span>XOR</span><span>Add</span></div>
+  <div class="ra-cells" role="radiogroup" aria-label="Step index, XOR mask and addition">
+    {{ range $step := seq 0 7 }}
+      <label>
+        <input type="radio" name="si-idx" value="{{ $step }}"{{ if eq $step 3 }} checked{{ end }}>
+        <b>{{ $step }}</b><span></span><span></span>
+      </label>
+    {{ end }}
+  </div>
+</div>
+<div class="bf-hint ra-hint">
+  <span>Pick a cell to trace a jump. C labels the column above its offset.</span>
+  <b data-stride-label></b>
+</div>
+<div class="ra-line ra-axis" aria-hidden="true">
+  <span>Slot in block</span>
+  <div class="ra-cells">{{ range $slot := seq 0 7 }}<span>{{ $slot }}</span>{{ end }}</div>
+</div>
+{{ range $n := seq 0 1 }}
+  {{ if $n }}
+    <div class="ra-line si-trace" aria-hidden="true">
+      <div><b data-op></b><small data-add></small></div>
+      <div class="si-route">
+        <svg viewBox="0 0 800 50" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/></svg>
+        <div class="ra-cells"><b data-intermediate></b></div>
+      </div>
+    </div>
+  {{ end }}
+  <div class="ra-line ra-row">
+    <div><b></b><small></small></div>
+    <div class="ra-cells" role="group">
+      {{ range seq 8 }}<button type="button" tabindex="-1"><span></span><b></b></button>{{ end }}
+    </div>
+  </div>
+{{ end }}

@@ -16,7 +16,7 @@ aliases = ['/posts/flasht-attention-3/']
 
 Why can `ldmatrix` slow down even when the tile is already in shared memory? We’ll trace a bank conflict and see how `permuted_smem.cuh` uses XOR to spread accesses across the 32 banks.
 
-[See how the swizzle rearranges a tile](#visualizing-the-swizzle).
+[Trace a warp’s reads](#fig-bank-stride) or [inspect an `ldmatrix` tile](#fig-tile-banks).
 
 The listing below is adapted from FlashInfer’s [`permuted_smem.cuh`](https://github.com/flashinfer-ai/flashinfer/blob/main/include/flashinfer/permuted_smem.cuh) (as used in [SageAttention](https://github.com/thu-ml/SageAttention); Apache 2.0), stripped to the device-side helpers the post walks through.
 
@@ -161,73 +161,70 @@ struct smem_t {
 
 ## 1. Banks and Conflicts
 
-NVIDIA GPUs organize shared memory into 32 independent memory banks.
+Imagine two lanes reading floats 128 bytes apart. The words are far apart in memory, but **the same bank has to serve both reads**. Why 128?
 
-Each bank is exactly 4 bytes (32 bits) wide. They wrap around sequentially. At 128 bytes (32 banks $\times$ 4 bytes), the mapping wraps back to Bank 0.
+Shared memory on the NVIDIA GPUs we’re looking at has **32 banks**. Each consecutive 4-byte word goes to the next bank. After $32 \times 4 = 128$ bytes, we’re back at the first bank.
 
-The layout looks like:
+For the examples below, assume the array starts at bank 0. Using integer division, we get `bank = (byte_offset / 4) % 32`. So byte 0 maps to bank 0, byte 4 to bank 1, and byte 128 to bank 0 again.
 
-| **Bank ID** | **Primary Byte Range** | **Wrap-around Byte Range** |
-| :---------: | :-------------------: | :------------------------: |
-| **Bank 0**  | Bytes 0-3              | Bytes 128-131              |
-| **Bank 1**  | Bytes 4-7              | Bytes 132-135              |
-| **Bank 2**  | Bytes 8-11             | Bytes 136-139              |
-| ...         | ...                    | ...                        |
-| **Bank 31** | Bytes 124-127          | Bytes 252-255              |
-
-A hardware intersection called a **Crossbar Switch** connects the 32 threads in a warp to these 32 banks.
-
-**The Rule of 32:** When a warp (32 threads) executes a memory read instruction, the hardware attempts to route all 32 requests through the crossbar concurrently.
-- **Maximum Speed (1 Cycle):** All 32 threads request addresses mapping to 32 **different** banks.
-- **Serialization / Stall (N Cycles):** Multiple threads hit the **same** bank for different physical addresses. Conflicting threads are forced to wait in line.
-
-A 2-way bank conflict can drop shared memory bandwidth by 50%. An 8-way conflict may drop it to 12.5%.
+{{< bank-figure "bank-map" >}}
 
 ### Example Conflict Scenario: `smem[tid]` vs `smem[tid * 2]`
 
-Let's assume a 1D `float` array (4 bytes per element):
+Let `tid` be the lane ID, from 0 to 31. Each lane reads one `float`, so the array index is already a word index. We can use `bank = index % 32`.
 
-| **Scenario**   | **Code Pattern**        | **Thread 0 Reads** | **Thread 16 Reads**  | **Resulting Latency**             |
-| :------------: | :--------------------: | :----------------: | :------------------: | :-------------------------------: |
-| **Optimal**    | `smem[threadIdx.x]`     | Bank 0 (Element 0) | Bank 16 (Element 16) | **1 Cycle** (Perfect mapping)     |
-| **Bottleneck** | `smem[threadIdx.x * 2]` | Bank 0 (Element 0) | Bank 0 (Element 32)  | **2 Cycles** (Conflict at Bank 0) |
+- **Stride 1** — With `smem[tid]`, lane 0 reads word 0 and lane 16 reads word 16. All 32 lanes reach different banks.
+- **Stride 2** — With `smem[tid * 2]`, lane 16 reads word 32. Now lanes 0 and 16 both need bank 0. Lanes 1 and 17 both need bank 2. The pattern repeats across all 16 even-numbered banks.
 
-## 2. `ldmatrix` instruction issue
+{{< bank-figure "bank-stride" >}}
+
+To spot a [bank conflict](https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html#shared-memory-and-memory-banks), count the **distinct words** each bank must read in one request. At stride 2, each busy bank serves two different words, so the request splits into two conflict-free requests. That’s a **2-way conflict**. The count tells us how much work the bank has to do. It doesn’t give us the instruction’s latency in cycles.
+
+What if every lane reads `smem[0]`? Bank 0 reads just one word and **broadcasts** it to the entire warp. Try **Same word** above.
+
+## 2. Why `ldmatrix` hits the same banks {#2-ldmatrix-instruction-issue}
 
 ### Setup: The "Huge Tile"
-Assume a large chunk of Shared Memory containing a $128 \times 128$ matrix of `half` (FP16) elements:
+
+In [Part 2](../flash-attention-2/#fig-x4), we followed the FP16 pairs into registers. This time, follow the **row addresses** that the lanes supply. We’ll use a $128 \times 128$ FP16 matrix, stored in row-major order.
 
 ```c++
-__shared__ uint4 hugeTile[128][16]; 
+__shared__ uint4 hugeTile[128][16];
 ```
 
-- **Physical View:** `uint4` is 128 bits (16 bytes). A single 16-byte read natively spans **4 entire memory banks**.
-- **Logical View:** Because one `uint4` holds **8 `half` elements**, one `uint4` equals one complete row of an $8 \times 8$ matrix tile.
+One `uint4` holds eight FP16 values. That’s **16 bytes**, exactly one row of an $8 \times 8$ tile. Each aligned chunk spans **four consecutive banks**.
+
+The full matrix row is much wider. It contains 16 chunks, so moving down one row adds $16 \times 16 = 256$ bytes. That’s **two full trips through the 32 banks**.
 
 ### `ldmatrix.x4`: Loading a 16x16 Patch
 
-Tensor Cores use instructions like `ldmatrix_m8n8x4` to grab four $8 \times 8$ tiles at once ($16 \times 16$ patch, or 512 bytes). The hardware splits the warp into 4 groups of 8 threads, assigning each group a specific quadrant.
+We’ll load four $8 \times 8$ tiles, 512 bytes in total. Each group of eight lanes supplies the eight row addresses for one tile. **G0** and **G1** supply the top and bottom tiles on the left. **G2** and **G3** do the same on the right.
 
-| **Group** | **Threads** | **Target Quadrant** | **Pointer Address**     |
-| :-------: | :---------: | :-----------------: | :---------------------: |
-| **0**     | 0 - 7       | **Top-Left**        | `&hugeTile[0][0]` + row |
-| **1**     | 8 - 15      | **Bottom-Left**     | `&hugeTile[8][0]` + row |
-| **2**     | 16 - 23     | **Top-Right**       | `&hugeTile[0][1]` + row |
-| **3**     | 24 - 31     | **Bottom-Right**    | `&hugeTile[8][1]` + row |
+Start with **G0**. To find the byte offset of `hugeTile[row][chunk]`, multiply the row by 256 bytes and add 16 bytes per chunk. For this tile, `chunk = 0` throughout.
 
-**The Conflict:** Focus on Group 0. Threads 0–7 grab the 8 rows of the Top-Left quadrant.
-- **T0** requests `&hugeTile[0][0]`
-- **T1** requests `&hugeTile[1][0]`
-- ...
-- **T7** requests `&hugeTile[7][0]`.
+| Lane | Row address | Byte offset | Banks |
+| ---: | :--- | ---: | :--- |
+| 0 | `&hugeTile[0][0]` | 0 | 0–3 |
+| 1 | `&hugeTile[1][0]` | 256 | 0–3 |
+| 2 | `&hugeTile[2][0]` | 512 | 0–3 |
+| … | … | … | … |
+| 7 | `&hugeTile[7][0]` | 1,792 | 0–3 |
 
-With data laid out normally in memory (row-major order) and a matrix width that is a multiple of 128 bytes, `hugeTile[0][0]` and `hugeTile[1][0]` vertically align and fall into the **same memory bank**. Eight threads ask for the same bank at once when `ldmatrix` runs which an 8-way bank conflict.
+Read down the last column. Each of banks 0–3 has to serve **eight different words** for this tile. That’s the **8-way conflict**. Moving right by one chunk puts the top-right tile, **G2**, on banks 4–7. The same conflict happens there.
 
-### `ldmatrix.x2`: The Half-Warp Loader (16x8 Patch)
+### `ldmatrix.x2`: Loading a 16x8 patch {#ldmatrixx2-the-half-warp-loader-16x8-patch}
 
-This instruction loads two $8 \times 8$ tiles stacked vertically. Only the first 16 threads provide addresses (Groups 0 and 1), pointing to the Top Tile and Bottom Tile. Threads 16–31 are ignored. Output distribution logic stays the same; it fills 2 registers instead of 4.
-### The Solution: 
-Scramble the memory. Store data deliberately in the "wrong" places. By offsetting where data sits based on its row, when `ldmatrix` Group 0 reads a logical column (`hugeTile[0][0]` to `hugeTile[7][0]`), the physical addresses spread diagonally across 32 different banks. The 512-byte load executes without conflicts.
+For `.x2`, keep the two tiles on the left. Lanes 0–7 supply the top tile’s addresses and lanes 8–15 supply the bottom tile’s. [All 32 lanes execute the instruction](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#warp-level-matrix-instructions-ldmatrix) and each receives two registers. On `sm_75`, lanes 16–31 still need valid addresses and can repeat those from lanes 0–15.
+
+Switch between `.x4` and `.x2` below. Halving the patch leaves the 256-byte row stride unchanged, so each tile still has the same conflict.
+
+{{< bank-figure "tile-banks" >}}
+
+### The Solution
+
+Select **G0** and switch from **Row-major** to **Spread rows**. Row 0 still starts at bank 0. Row 1 now starts at bank 4, row 2 at bank 8, and so on. The eight chunks use all 32 banks exactly once.
+
+The trick is to change **where each row stores its chunk** while keeping the logical tile intact. The writer and reader need a cheap way to agree on that location. That’s where XOR comes in.
 
 ## 3. XOR Swizzling
 *Swizzling* means deliberately storing data in a different physical layout than the logical layout the algorithm expects. Rather than placing element `(row, col)` at the obvious linear address, we apply a deterministic permutation. Adjacent logical elements end up scattered across different memory banks. 
@@ -248,47 +245,41 @@ Why XOR?
 - **Reversibility:** $(A \oplus B) \oplus B = A$.
 
 ### Key Properties of XOR in Swizzling
-Computer memory scales in powers of 2. Bitwise XOR interacts with addition in predictable ways that `permuted_smem` relies on:
 
-1. **Leap over Disjoint Bits:**
-   Consider `(j ^ X)` where `X < 8`. In binary, `X` occupies only the lowest 3 bits (the 1s, 2s, and 4s places). 
-   Adding exactly `8` to `j` modifies only the `8s` place and higher (bit 3 and up). 
-   `X` touches bits 0–2; `+ 8` touches bit 3 and higher. They operate in separate bit ranges. The addition of 8 introduces no carries into the lower 3 bits.
-   The addition passes through the XOR unchanged:
-   `((j + 8) ^ X) == (j ^ X) + 8`
-   This generalizes to: for any $k \geq 1$ and $X < 2^k$,
-   $$((j + 2^k) \oplus X) = (j \oplus X) + 2^k$$
-   Split $j = q \cdot 2^k + r$ where $r = j \% 2^k$. Here $r$ is the **low part** (bits $0$ through $k-1$) and $q \cdot 2^k$ is the **high part** (bit $k$ and above). Adding $2^k$ bumps $q$ but leaves $r$ untouched—no carry into the low $k$ bits. XOR with $X < 2^k$ only scrambles $r$. Because each operation touches a different region, order does not matter: add $2^k$ then XOR, or XOR then add $2^k$.
+- **Jump a full block without changing the swizzle.**
+  - For $0 \leq X < 8$, XOR with `X` affects only the lowest three bits of `j`. Adding `8` leaves those bits unchanged.
+  - The order doesn’t matter because `((j + 8) ^ X) == ((j ^ X) + 8)`.
+  - In general, for $k \geq 1$ and $0 \leq X < 2^k$,
+    $$((j + 2^k) \oplus X) = (j \oplus X) + 2^k$$
+  - Write $j = q \cdot 2^k + r$, where $0 \leq r < 2^k$. Adding $2^k$ advances the block index $q$ by one. XOR can change only the position $r$ within the block.
 
-2. **The Modular Bit-Flip:**
-   Adding a power of 2 at the mid-point boundary of a modulo operation can match an XOR flip. 
-   For example, `(i + 4) % 8 == (i % 8) ^ 4`. Adding `4` (`100` in binary) to a 3-bit space flips the top bit - `1`. Any carry into the `8s` place is removed by `% 8`, reproducing the no-carry behavior. This generalizes to: 
-   $$(i+2^{k-1})\%2^k = (i\%2^k)\oplus 2^{k-1}$$
-   
+{{< bank-figure "xor-jump" >}}
 
-3. **Stateless Reversibility:**
-   `(A ^ B) ^ B = A`, applying the XOR key again undoes it.
+- **Flip one bit to update the row key.**
+  - Adding `4` modulo `8` flips the highest of the three low bits. The `% 8` discards any carry into the next block.
+  - For example, `(6 + 4) % 8` and `6 ^ 4` both give `2`. In binary, `110` becomes `010`.
+  - For any nonnegative row index `i`, `(i + 4) % 8 == ((i % 8) ^ 4)`.
+  - More generally, for $k \geq 1$,
+    $$(i + 2^{k-1}) \bmod 2^k = (i \bmod 2^k) \oplus 2^{k-1}$$
+
+{{< bank-figure "xor-flip" >}}
+
+- **Undo the swizzle with the same key.**
+  - The second XOR flips the same bits back, so `((j ^ X) ^ X) == j`.
+  - For example, key `3` maps logical column `5` to physical column `6`. Applying `6 ^ 3` recovers `5`.
+
+{{< bank-figure "xor-inverse" >}}
 
 ### Visualizing the Swizzle
 
-Consider a simplified 4x4 matrix where each cell represents a memory bank number.
+Imagine eight lanes reading the same column of an **8 × 8** matrix, one word per row. In this simplified model, each row spans **eight banks**.
 
-**Row-Major (Unswizzled):** Reading down Column 0 produces a 4-way collision at Bank 0.
+- **Row-major.** The bank is just the column `j`. Reading column 0 sends eight requests for different words to bank 0.
+- **XOR swizzle.** Store the word at `(i, j)` in bank `j ^ i`. For column 0, rows 0 through 7 now use banks 0 through 7, one word per bank.
 
-| **Logical Row** | **Col 0** | **Col 1** | **Col 2** | **Col 3** |
-| :-------------: | :-------: | :-------: | :-------: | :-------: |
-| **Row 0**       | Bank 0    | Bank 1    | Bank 2    | Bank 3    |
-| **Row 1**       | Bank 0    | Bank 1    | Bank 2    | Bank 3    |
-| **Row 2**       | Bank 0    | Bank 1    | Bank 2    | Bank 3    |
+{{< bank-figure "bank-swizzle" >}}
 
-**Swizzled (XOR applied):**
-Apply the formula `Col ^ Row`. Column 0 spreads across Banks 0, 1, and 2.
-
-| **Logical Row (Key)** | **Col 0** | **Col 1** | **Col 2** | **Col 3** |
-| :-------------------: | :-------: | :-------: | :-------: | :-------: |
-| **Row 0** (XOR 0)     | Bank 0    | Bank 1    | Bank 2    | Bank 3    |
-| **Row 1** (XOR 1)     | Bank 1    | Bank 0    | Bank 3    | Bank 2    |
-| **Row 2** (XOR 2)     | Bank 2    | Bank 3    | Bank 0    | Bank 1    |
+The same idea scales to the [32 banks in our earlier tile](#fig-tile-banks). A 16-byte chunk spans four banks, so the row key picks one of eight groups of four banks.
 
 ## 4. Code Breakdown: The `smem_t` Struct and Methods
 The core of `permuted_smem.cuh` is the `smem_t` struct, a stateless wrapper around a shared memory pointer.
@@ -374,9 +365,34 @@ At 32-byte width, each row is only two 16-byte chunks. Data density per row is l
 
 The stride is small (32 bytes). Reading consecutive vertical rows maps to adjacent chunks of hardware memory banks; overlap is avoided naturally.
 
-## 6. Advancing the Pointer
-Storing logical coordinates `i` and `j` in local variables for every thread—just to recalculate the swizzled offset consumes registers that could hold matrix tiles. 
+{{< bank-figure "permuted-offset" >}}
 
+### How `cp.async` and `ldmatrix` share an address
+
+An FP16 value takes **2 bytes**. We swizzle a whole **16-byte `uint4`** at a time. That’s eight consecutive FP16 values, exactly one row of an 8 × 8 FP16 tile. The eight values keep their order inside the chunk.
+
+So when do we swizzle? **When we choose the destination of [`cp.async`](../flash-attention-1/#2-code-breakdown-load_128b).** Each lane computes its shared memory address before it issues the copy. The chunk lands in its final slot in one step.
+
+For the [standard `ldmatrix.x4` load](../flash-attention-2/#fig-x4), use `k128B`, a stride of eight `uint4` chunks and a tile starting at `(0, 0)`. We’ll call the shared array `smem` and assume it starts at bank 0.
+
+In **G0**, lanes 0–7 supply the addresses of logical chunk 0 in rows 0–7. Since `0 ^ i = i`, each row uses a different physical slot. Each slot spans four banks, so the eight rows cover all 32 banks once.
+
+Follow **lane 2** through the A-tile helpers above.
+
+1. **Copy.** Lane 2 takes row 2, columns 0–7 from global memory. That’s logical chunk `j = 0`. The physical slot is `0 ^ (2 % 8) = 2`, so `cp.async` writes to `&smem[2][2]`.
+2. **Read.** Once the copies have completed and the warp has synchronized, lane 2 supplies **that same address** to [`ldmatrix.x4`](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html#warp-level-matrix-instructions-ldmatrix). Both instructions use `base + 18`, since `2 * 8 + 2 = 18` and `base` points to `uint4` chunks.
+3. **Distribute.** The warp splits those eight values into four FP16 pairs. Lanes 8–11 each receive one pair in `R0`. Lane 2 supplied the row address. Its own `R0` comes from row 0.
+
+This **16 × 16 FP16 tile** has just two logical chunks per row. In row 4, `c[4,0]` holds columns 0–7 and `c[4,1]` holds columns 8–15. The shared memory stride is eight slots, so XOR places these two chunks in slots 4 and 5. The other six slots in that row fall outside this tile.
+
+{{< bank-figure "shared-address" >}}
+
+Start at **`c[2,0]`** (G0, lane 2). Pick **`c[2,1]`** to move right to G2, lane 18. Both chunks belong to row 2. The shared slot changes from 2 to 3, and lanes 8–11 receive the second chunk’s pairs in `R2`.
+
+Now compare **`c[10,0]`** (G1) and **`c[10,1]`** (G3). Row 10 uses the same XOR key as row 2, but those slots belong to a different row in shared memory.
+
+## 6. Advancing the Pointer
+We already have the physical offset for `A[i, j]`. Can we move down four rows in the same logical column without keeping `i` and `j` in registers?
 
 ```c++
 template <uint32_t step_size>
@@ -403,20 +419,46 @@ static __device__ __forceinline__ uint32_t advance_offset_by_row(const uint32_t 
 }
 ```
 
-**The Logic by Swizzle Mode:**
 ### `SwizzleMode::k128B`
-From `get_permuted_offset`, the logical column `j` was scrambled by XORing it with the key `i % 8`. That key acts as a mask, flipping specific bits of the column index to produce the physical memory offset.
-- **`step_size == 4`:** Moving down 4 rows, the new XOR key (mask) must be `(i + 4) % 8`. As discussed before, adding 4 (`100` in binary) to a 3-bit number flips the highest bit while lower bits stay put. XOR flips a specific bit. So `(i + 4) % 8 == (i % 8) ^ 4`. Applying `offset ^ 0x4` flips that bit in the already scrambled value, updating the XOR pattern for the new row. Then add `step_size * stride` to move the pointer down linearly.
-- **`step_size % 8 == 0`:** Moving down by a multiple of 8 rows, `(i + 8) % 8 == i % 8`. The XOR key repeats. No XOR manipulation needed—just add `step_size * stride`.
+
+**Why can we apply `^ 0x4` to the whole offset?** The row key is `i % 8`. The full `offset` includes both the row base `i * stride` and the swizzled column `j ^ (i % 8)`.
+
+Since `stride` is a multiple of eight, the low three bits of `i * stride` are always `000`. Flipping the 4s bit of `offset` therefore changes only the swizzled column. Since XOR is associative, we can group `^ 4` with `i % 8` to get the [new row key](#fig-xor-flip). Meanwhile, `4 * stride` advances the row base.
+
+```text
+(offset ^ 4) + 4 * stride
+= ((i * stride + (j ^ (i % 8))) ^ 4) + 4 * stride  // Substitute the formula for offset.
+= i * stride + ((j ^ (i % 8)) ^ 4) + 4 * stride    // ^ 4 skips the base (low bits 000).
+= (i + 4) * stride + (j ^ ((i % 8) ^ 4))           // Factor stride and regroup the XORs.
+= (i + 4) * stride + (j ^ ((i + 4) % 8))           // Adding 4 mod 8 flips the 4s bit.
+```
+
+The last line is exactly `get_permuted_offset(i + 4, j)`. We’ve moved down four rows in the **same logical column** using only the original `offset` and `stride`.
+
+**For a multiple of eight rows**, the key repeats. The slot stays the same, so we only add `step_size * stride`.
+
 ### `SwizzleMode::k64B`
-Here the physical column was scrambled using the XOR key (mask) `(i / 2) % 4`.
-- **`step_size == 4`:** Moving down 4 rows, the logical row becomes `i + 4`. 
-  - The new mask: `((i + 4) / 2) % 4 == (i / 2 + 2) % 4`. 
-  - Adding 2 (`010` in binary) to a 2-bit number flips the `2s` bit. 
-  - So `(i / 2 + 2) % 4 == ((i / 2) % 4) ^ 2`. Compute `offset ^ 0x2` to reach the correct scrambled pattern for the new row.
-- **`step_size % 8 == 0`:** Moving down 8 rows, the new mask `((i + 8) / 2) % 4 == (i / 2 + 4) % 4 == (i / 2) % 4`. The XOR key repeats. Again, just add `step_size * stride`.
+
+**Why does moving down four rows use `^ 0x2` here?** The key is `(i / 2) % 4`. Integer division groups rows into pairs. Moving down **four rows** advances the pair index by **two** because `(i + 4) / 2 == i / 2 + 2`. Adding two modulo four flips only the 2s bit of the key, exactly what `^ 2` does.
+
+With `stride = 4`, the low two bits of `i * stride` are always `00`. As in `k128B`, we can apply the flip to the full offset because it changes only the swizzled column.
+
+```text
+(offset ^ 2) + 4 * stride
+= ((i * stride + (j ^ ((i / 2) % 4))) ^ 2) + 4 * stride  // Expand the offset formula.
+= i * stride + ((j ^ ((i / 2) % 4)) ^ 2) + 4 * stride    // The base ends in 00.
+= (i + 4) * stride + (j ^ (((i / 2) % 4) ^ 2))           // Factor stride, regroup XORs.
+= (i + 4) * stride + (j ^ (((i + 4) / 2) % 4))           // +2 mod 4 flips the 2s bit.
+```
+
+The last line is `get_permuted_offset(i + 4, j)`. The row base advances by `4 * stride`, and the new key keeps us in the **same logical column**.
+
+**For a multiple of eight rows**, the pair index advances by a multiple of four. The key repeats, so we only add `step_size * stride`.
+
 ### `SwizzleMode::k32B`
 No XOR scrambling in 32B mode. Return `offset + step_size * stride`.
+
+{{< bank-figure "advance-row" >}}
 
 ## 7. Advancing Columns: Simple Block Jump
 
@@ -437,23 +479,30 @@ static __device__ __forceinline__ uint32_t advance_offset_by_column(const uint32
 }
 ```
 
-At a swizzled `offset`, we jump forward in the same row. Why is it a simple addition (`offset + step_size`) instead of something more complex?
+**Why does `offset + step_size` work?** A whole block jump preserves the physical slot **within the block**. Each step counts 16-byte chunks.
 
-The strict `static_assert(step_size % 8 == 0)` matters. `step_size` must be a multiple of the swizzle block size (8 units = 128 bytes).
+For `k128B`, the key `i % 8` changes only the low three bits of the column. Adding eight leaves those bits alone. Using the [full-block XOR identity](#fig-xor-jump), we can move the addition inside the XOR.
 
-The `XOR_KEY` scrambling pattern repeats every 8 units. Jumping horizontally by 8 skips the scrambled intermediate columns. You leave the current swizzle block and land in the same relative position (same XOR pattern) in the next memory block.
+```text
+offset + 8
+= i * stride + (j ^ (i % 8)) + 8
+= i * stride + ((j + 8) ^ (i % 8))
+```
 
-From the "Key Properties" section: `(j + 8) ^ X` (where `X < 8`) simplifies to `(j ^ X) + 8`.
+As long as `j + 8 < stride`, this is `get_permuted_offset(i, j + 8)`. The same argument works for any multiple of eight that stays in the row.
+
+**What if one block fills the row?** With the strides from Section 5, a full jump then lands in the same physical slot of the next row.
+
+- **`k64B`** adds four chunks. If the next row has a different XOR key, the column at that slot changes. To recover it, XOR the slot with the **destination row’s key**.
+- **`k32B`** adds two chunks. The layout is linear, so the column stays the same.
+
+{{< bank-figure "advance-column" >}}
 
 ## 8. Advancing Columns: `step_idx`
-The most complex algorithm in the file. Used when iterating horizontally across a matrix tile in the inner MMA pipeline loop. 
+Inside a block, a jump of two logical columns can move the physical pointer **backwards**. How do we find the next offset without recomputing the swizzle?
 
-First, lets distinguish these two variables:
-
-- **`step_size` (the "Stride"):** How wide the jump is. Fixed at `2` units (32 bytes) in this code, we always move forward by 2 logical units.
-- **`step_idx` (the "Step Counter"):** How many jumps we have taken so far (step 0, step 1, step 2, etc.).
-
-Memory is scrambled. The distance between addresses changes over time. You cannot just add `2`. You need to know which step you are on (`step_idx`) so the formula can apply the correct XOR mask.
+- **`step_size`** is the number of 16-byte chunks per jump. We’ll start with `k128B` and a step size of `2` (32 bytes).
+- **`step_idx`** counts completed jumps. Starting at column 0, step 0 takes us from 0 to 2, and step 3 takes us from 6 to 8.
 
 ```c++
 template <uint32_t step_size> // step_size = 2
@@ -468,21 +517,35 @@ static __device__ __forceinline__ uint32_t advance_offset_by_column(const uint32
 ```
 
 ### Deriving the Progression
-We want logical column `j` to progress as `0, 2, 4, 6, 8...`
-The physical pointer offset `P` is scrambled. Ignoring the row base, the offset is effectively `P = j ^ MASK`.
+Follow columns `0, 2, 4, 6, 8, …` in one row with a stride of 32 chunks. The **row key** `MASK = i % 8` stays fixed. Ignoring the row base, the current physical slot is `P = j ^ MASK`.
 
-- $P$ is the scrambled physical pointer
-- $\text{MASK}$ is the XOR scramble.
-- $j$ is the logical column
-- So, $P=j\oplus \text{MASK}$
-
-We want to transition from `j` to `j + 2` purely by XORing the current offset by some value `X`:
+Which **step mask** $X$ turns the current slot into the one for column `j + 2`?
 $$P \oplus X = (j + 2) \oplus \text{MASK}$$
-Substitute $P$:
-$$(j \oplus \text{MASK}) \oplus X = (j + 2) \oplus \text{MASK}$$
-XOR is commutative; the mask cancels when applied to both sides. Isolate `X`:
-$$X = j \oplus (j + 2)$$
-Compute $X = j \oplus (j + 2)$ for each in-block step to find the required XOR operations. This works whenever the next column $j + 2$ still lies in the same 8-unit swizzle block ($j + 2 < 8$):
+Substitute $P = j \oplus \text{MASK}$ into the left side.
+$$\small (j \!\oplus\! \text{MASK}) \!\oplus\! X \!=\! (j \!+\! 2) \!\oplus\! \text{MASK}$$
+
+**Why XOR both sides?** We want to isolate $X$, the bits we need to flip in the current slot. XOR undoes itself. Two copies of the same value cancel, and XOR with zero leaves a value unchanged.
+
+**1. Cancel the row key.** Both columns use the same row key. XOR both sides with `MASK`. We can reorder and regroup the XORs, so each side contains $\text{MASK} \oplus \text{MASK} = 0$.
+
+$$
+\begin{aligned}
+j \oplus X \oplus 0 &= (j + 2) \oplus 0 \\
+j \oplus X &= j + 2
+\end{aligned}
+$$
+
+**2. Isolate the step mask.** XOR both sides with $j$. The two copies of $j$ on the left cancel.
+
+$$
+\begin{aligned}
+(j \oplus j) \oplus X &= j \oplus (j + 2) \\
+0 \oplus X &= j \oplus (j + 2) \\
+X &= j \oplus (j + 2)
+\end{aligned}
+$$
+
+This gives us exactly the bits where the two logical columns differ. The row key flips the same bits in both columns, so it leaves that difference unchanged. That’s why **every row can use the same step mask** for a given column transition.
 
 1. **Step 0 (`step_idx = 0`): Transition `j = 0` $\rightarrow$ `2`**
    - $X = 0 \oplus 2$
@@ -500,22 +563,17 @@ Compute $X = j \oplus (j + 2)$ for each in-block step to find the required XOR o
    - Required Operation: `offset ^ 0x2`
 
 4. **Step 3 (`step_idx = 3`): Transition `j = 6` $\rightarrow$ `8`**
-   - The formula above **breaks** here: $X = 6 \oplus 8 = 14$ (`1110`). A single `offset ^ 14` does not reach $(8 \oplus \text{MASK})$, $j = 8$ sits in the **next** 8-unit swizzle block, not the current one.
-   - This step needs **two independent pieces** in the final instruction:
-     - **XOR key `6`** — still from the repeating `[2, 6, 2, 6]` cycle (`step_idx % 2 == 1`), same as Step 1. It is *not* $6 \oplus 8$.
-     - **Block leap `+ 8`** — added only when `step_idx % 4 == 3` (remainder 3 after dividing by 4). Steps 0–2 never add 8; Step 3 does because four jumps of `2` have exhausted columns `0, 2, 4, 6` in the current block.
-   - Why `(offset ^ 6) + 8` works together:
-     1. `^ 6` resets the in-block column: $(6 \oplus \text{MASK}) \oplus 6 = 0 \oplus \text{MASK}$.
-     2. `+ 8` leaps to the next swizzle block. By the disjoint-bits property: $(0 \oplus \text{MASK}) + 8 = (8 \oplus \text{MASK})$.
-   - Required Operation: `(offset ^ 0x6) + (step_idx % 4 == 3) * 8` → at `step_idx = 3`, this is `(offset ^ 0x6) + 8`.
+   - `6 ^ 8 = 14` works for this first boundary. But at the next boundary, `14 ^ 16 = 30`. The carry can change more bits each time, so a single fixed XOR mask won’t handle every crossing.
+   - Instead, **wrap within the block**. XOR with `6` changes the in-block column from `110` to `000` while preserving the row key. In the first block, `(6 ^ MASK) ^ 6 = 0 ^ MASK`.
+   - Then **advance one block**. Adding `8` preserves that slot in the next block. Steps 3 and 7 can both use `(offset ^ 0x6) + 8`.
 
-### Collapsing into a Single Instruction
+### Combining the Two Operations {#collapsing-into-a-single-instruction}
 The final line combines both pieces into one expression. The XOR and the `+ 8` are **separate terms** with different conditions:
 
-**XOR key** — generates the repeating sequence `[2, 6, 2, 6]`:
+**Step mask** — generates the repeating sequence `[2, 6, 2, 6]`:
 - Base value is always `2` (`0x2`).
 - On odd steps (`step_idx % 2 == 1`), add `4` (`0x4`) to get `6`.
-- XOR key: `0x2 + (0x4 * (step_idx % 2 == 1))`
+- The step mask is `0x2 + (0x4 * (step_idx % 2 == 1))`.
 
 **Block leap** — added only when `step_idx % 4 == 3` (Steps 3, 7, 11, …):
 - `(step_idx % 4 == 3) * 8` evaluates to `8` on those steps and `0` on all others.
@@ -523,8 +581,23 @@ The final line combines both pieces into one expression. The XOR and the `+ 8` a
 Putting it together:
 `return (offset ^ (0x2 + (0x4 * (step_idx % 2 == 1)))) + (step_idx % 4 == 3) * 8;`
 
+Compare **steps 3 and 7** at the default settings. Both use `^ 6` followed by `+ 8`, even though the offsets differ. Each step starts from the previous step’s result.
+
+The figure starts the cycle at `step_idx = 0`. With a step size of two, start at column 0 for the even columns or column 1 for the odd ones. If a jump crosses a row boundary, the destination row’s key tells us which column occupies the new slot.
+
+{{< bank-figure "column-step" >}}
+
 ## References
 
 - NVIDIA. [*Parallel Thread Execution ISA*](https://docs.nvidia.com/cuda/parallel-thread-execution/index.html) (PTX reference).
 - FlashInfer [`permuted_smem.cuh`](https://github.com/flashinfer-ai/flashinfer/blob/main/include/flashinfer/permuted_smem.cuh) (Apache 2.0), as adapted in [SageAttention](https://github.com/thu-ml/SageAttention).
 - [Part 1: Shared Memory](../flash-attention-1/) · [Part 2: `ldmatrix` and MMA](../flash-attention-2/)
+
+## Changelog
+
+**December 14, 2026**
+
+- Added twelve interactive diagrams. [Trace a warp’s bank accesses](#fig-bank-stride), inspect the addresses supplied to `ldmatrix`, or compare row-major and XOR-swizzled layouts.
+- Illustrated how `cp.async` and `ldmatrix` use the [same shared-memory address](#fig-shared-address). Pick a lane to follow one 16-byte chunk from global memory to four register pairs.
+- Added an [offset calculator](#fig-permuted-offset) for `k128B`, `k64B`, and `k32B`. Compare row advances and full column jumps with a fresh calculation of the destination offset.
+- Derived the XOR step mask and corrected the explanation of block crossings. [Compare steps 3 and 7](#fig-column-step) to see why both use `^ 6` followed by `+ 8` when advancing two chunks at a time in `k128B`.

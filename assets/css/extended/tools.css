@@ -41,6 +41,9 @@ dialog { color: var(--content); background: var(--entry); border: 1px solid var(
 .gallery header p { font-size: 1rem; color: var(--secondary); }
 .gallery-layout { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); gap: 2rem; }
 .gallery-layout nav { align-self: start; position: sticky; top: 1rem; }
+@media (min-width: 901px) {
+    .gallery-layout nav { max-height: calc(100dvh - 2rem); overflow-y: auto; scrollbar-width: thin; }
+}
 .gallery-layout nav a {
     display: flex; align-items: baseline; gap: 10px; font-size: .96rem; padding: 9px 8px;
     border-inline-start: 2px solid transparent;

@@ -1,0 +1,117 @@
+{{ $kind := .Get 0 }}
+<figure class="bank-figure" id="fig-{{ $kind }}" data-label="{{ index site.Params.figureLabels $kind }}" data-part="{{ .Page.Params.topicOrder }}" aria-labelledby="bank-title-{{ $kind }}">
+{{ if hasPrefix $kind "xor-" }}
+  {{ partial "xor-figure.html" $kind }}
+{{ else if eq $kind "bank-map" }}
+  <figcaption id="bank-title-bank-map">Add 128 bytes and you’re back at the same bank.</figcaption>
+  <div class="bf-switch" role="radiogroup" aria-label="Access width">
+    <label><input type="radio" name="bank-width" value="1" checked>float · 4 B</label>
+    <label><input type="radio" name="bank-width" value="4">uint4 · 16 B</label>
+  </div>
+  <div class="bf-hint">Pick a bank to compare byte offsets.<span class="bf-pan"> Scroll across for banks 0–31 →</span></div>
+  <div class="bf-bank-map" role="group" aria-label="Banks 0 to 31 and their byte offsets">
+    <div class="bf-labels" aria-hidden="true"><b>Bank</b><span>Byte</span><span>+128 B</span></div>
+    {{ range $i := seq 0 31 }}
+      <button type="button" aria-label="Bank {{ $i }}, byte offsets {{ mul $i 4 }} and {{ add 128 (mul $i 4) }}" data-bank="{{ $i }}" aria-pressed="{{ eq $i 0 }}">
+        <b>{{ $i }}</b><span>{{ mul $i 4 }}</span><span>{{ add 128 (mul $i 4) }}</span>
+      </button>
+    {{ end }}
+  </div>
+  <div class="bf-result" aria-live="polite">
+    <strong data-destination>Bank 0</strong>
+    <span data-offsets>Bytes 0–3 and 128–131</span>
+  </div>
+  <p data-note>Each column holds two different words in the same bank. Switch to <code>uint4</code> to see which four banks serve one aligned 16-byte chunk.</p>
+{{ else if eq $kind "bank-stride" }}
+  <figcaption id="bank-title-bank-stride">Which lanes compete for the same bank?</figcaption>
+  <div class="bf-switch" role="radiogroup" aria-label="Stride in floats">
+    {{ range $i := slice 1 2 4 0 }}
+      <label><input type="radio" name="bank-stride" value="{{ $i }}"{{ if eq $i 2 }} checked{{ end }}>{{ if $i }}×{{ $i }}{{ else }}Same word{{ end }}</label>
+    {{ end }}
+  </div>
+  <label class="bf-lane">Warp lane <input type="range" min="0" max="31" value="16"></label>
+  <div class="bf-summary"><b data-expression>smem[tid * 2]</b><strong data-degree>2-way conflict</strong></div>
+  <div class="bf-hint" data-hint>Bank IDs on top · select a lane below</div>
+  <div class="bf-stacks">
+    {{ range $i := seq 0 31 }}<div data-bank="{{ $i }}"><b>{{ $i }}</b><div></div></div>{{ end }}
+  </div>
+  <div class="bf-result" aria-live="polite"><strong data-route></strong><span data-others></span></div>
+  <p data-note>With stride 2, lanes 0 and 16 read different words from bank 0. Try stride 1 to spread the warp across all 32 banks.</p>
+{{ else if eq $kind "tile-banks" }}
+  <figcaption id="bank-title-tile-banks">Why do eight rows of an 8 × 8 tile hit the same four banks?</figcaption>
+  <div class="bf-options">
+    <div class="bf-switch" role="radiogroup" aria-label="Load size">
+      <label><input type="radio" name="bank-load" value="2">.x2</label>
+      <label><input type="radio" name="bank-load" value="4" checked>.x4</label>
+    </div>
+    <div class="bf-switch" role="radiogroup" aria-label="Shared memory layout">
+      <label><input type="radio" name="bank-layout" value="linear" checked>Row-major</label>
+      <label><input type="radio" name="bank-layout" value="spread">Spread rows</label>
+    </div>
+  </div>
+  <div class="bf-tile-head">
+    <div>
+      <div class="bf-hint">Pick a tile · lanes supplying row addresses</div>
+      <div class="bf-tiles" role="radiogroup" aria-label="Address group">
+        {{ range $g := seq 0 3 }}
+          <label><input type="radio" name="bank-group" value="{{ $g }}"{{ if eq $g 0 }} checked{{ end }}><b>G{{ $g }}</b> · {{ mul 8 $g }}–{{ add (mul 8 $g) 7 }}</label>
+        {{ end }}
+      </div>
+    </div>
+    <div class="bf-tile-info" aria-live="polite">
+      <b data-patch></b><span data-region></span><strong data-degree></strong>
+    </div>
+  </div>
+  <div class="bf-hint">Pick a row · four banks per block</div>
+  <div class="bf-matrix">
+    <div class="bf-axis" aria-hidden="true"><span>Lane</span><span>Row</span>{{ range $j := seq 0 7 }}<span>{{ mul $j 4 }}<small>–{{ add 3 (mul $j 4) }}</small></span>{{ end }}</div>
+    {{ range $r := seq 0 7 }}
+      <button class="bf-row" type="button" data-local="{{ $r }}">
+        <span></span><span></span>{{ range seq 8 }}<i></i>{{ end }}
+      </button>
+    {{ end }}
+  </div>
+  <div class="bf-result" aria-live="polite">
+    <strong data-route></strong><span data-offset></span><span data-math></span>
+  </div>
+  <p data-note>Each lane supplies a row address. A 256-byte stride brings all eight rows back to the same four banks.</p>
+{{ else if eq $kind "bank-swizzle" }}
+  <figcaption id="bank-title-bank-swizzle">How does XOR spread one column across eight banks?</figcaption>
+  <div class="bf-swizzle" hidden>
+    <div class="bf-options">
+      <span>Logical column j</span>
+      <div class="bf-switch" role="radiogroup" aria-label="Logical column">
+        {{ range $j := seq 0 7 }}
+          <label><input type="radio" name="swizzle-column" value="{{ $j }}"{{ if eq $j 0 }} checked{{ end }}>C{{ $j }}</label>
+        {{ end }}
+      </div>
+    </div>
+    <div class="bf-hint">Pick a cell to trace it in both layouts. C0–C7 label the words by their logical column.</div>
+    <div class="bf-layouts">
+      {{ range $layout := slice "Row-major" "XOR swizzle" }}
+        <div class="bf-layout" role="group" aria-label="{{ $layout }}">
+          <div class="bf-summary"><b>{{ $layout }}</b><strong>{{ if eq $layout "Row-major" }}8-way conflict{{ else }}Conflict-free{{ end }}</strong></div>
+          <div class="bf-slots">
+            <span>Bank</span>{{ range $b := seq 0 7 }}<span>{{ $b }}</span>{{ end }}
+            {{ range $i := seq 0 7 }}
+              <span>Row {{ $i }}</span>
+              {{ range $b := seq 0 7 }}<button type="button" data-i="{{ $i }}" data-bank="{{ $b }}"></button>{{ end }}
+            {{ end }}
+            <span>Reads</span>{{ range seq 8 }}<b></b>{{ end }}
+          </div>
+        </div>
+      {{ end }}
+    </div>
+    <div class="bf-result" aria-live="polite" aria-atomic="true">
+      <strong data-cell></strong><span data-linear></span><span data-swizzled></span>
+    </div>
+  </div>
+  <p data-note>Column 0 stays in bank 0 in row-major order. XOR sends it to banks 0–7 in rows 0–7.</p>
+{{ else if eq $kind "permuted-offset" }}
+  {{ partial "permuted-offset.html" . }}
+{{ else if eq $kind "shared-address" }}
+  {{ partial "shared-address.html" . }}
+{{ else if in (slice "advance-row" "advance-column" "column-step") $kind }}
+  {{ partial "advance-figure.html" $kind }}
+{{ end }}
+</figure>

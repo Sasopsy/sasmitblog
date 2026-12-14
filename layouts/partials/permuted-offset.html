@@ -1,0 +1,61 @@
+<figcaption id="bank-title-permuted-offset">Where does get_permuted_offset(i, j) put a 16-byte chunk?</figcaption>
+<div class="po-body" hidden>
+  <div class="bf-options">
+    <div class="bf-switch" role="radiogroup" aria-label="Swizzle mode">
+      {{ range $mode := slice 128 64 32 }}
+        <label><input type="radio" name="po-mode" value="{{ $mode }}"{{ if eq $mode 128 }} checked{{ end }}>k{{ $mode }}B</label>
+      {{ end }}
+    </div>
+    <div class="po-stride">
+      <span>Stride</span>
+      <div class="bf-switch" role="radiogroup" aria-label="Stride in chunks">
+        <label><input type="radio" name="po-stride" value="8" checked>8</label>
+        <label><input type="radio" name="po-stride" value="16">16</label>
+      </div>
+      <b data-fixed hidden></b>
+      <span>chunks</span>
+    </div>
+  </div>
+  <div class="bf-hint" data-guide></div>
+  <div class="po-panels">
+    <div>
+      <div class="bf-summary">
+        <b>Logical coordinates</b>
+        <div class="bf-switch" role="radiogroup" aria-label="Visible columns" data-window hidden>
+          <label><input type="radio" name="po-window" value="0" checked>0–7</label>
+          <label><input type="radio" name="po-window" value="8">8–15</label>
+        </div>
+      </div>
+      <div class="po-grid" role="group" aria-label="Choose a logical row and column">
+        <span>i∖j</span>
+        {{ range seq 8 }}<span data-col></span>{{ end }}
+        {{ range $i := seq 0 7 }}
+          <span data-row>{{ $i }}</span>
+          {{ range $j := seq 0 7 }}
+            <button type="button" data-line="{{ $i }}" data-position="{{ $j }}"></button>
+          {{ end }}
+        {{ end }}
+      </div>
+    </div>
+    <div class="po-calc">
+      <div class="bf-summary"><b data-call></b></div>
+      {{ range $label := slice "Row base" "XOR key" "Physical slot" "Offset" }}
+        <div class="po-step">
+          <span>{{ $label }}</span><span></span>
+          <b></b>
+        </div>
+      {{ end }}
+    </div>
+  </div>
+  <div class="bf-hint" data-order></div>
+  <div class="po-groups" aria-hidden="true">
+    {{ range seq 4 }}<span></span>{{ end }}
+  </div>
+  <div class="po-strip" role="group" aria-label="Physical offsets and banks in memory order">
+    {{ range seq 16 }}<button type="button" tabindex="-1"><span></span><b></b><small></small></button>{{ end }}
+  </div>
+  <div class="bf-result" aria-live="polite" aria-atomic="true">
+    <strong data-return></strong><span data-bytes></span><span data-banks></span>
+  </div>
+</div>
+<p data-note>With k128B and stride 8, row 2 starts at offset 16. Column 0 moves to slot 2, so the function returns 18. That chunk begins 288 bytes from the base.</p>

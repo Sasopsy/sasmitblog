@@ -1,0 +1,104 @@
+.xor-body {
+    --xor-label: 9rem;
+    --xor-gutter: 1rem;
+    --xor-wire: color-mix(in srgb, var(--secondary) 45%, transparent);
+}
+.xor-input, .xor-level, .xor-connector {
+    display: grid;
+    grid-template-columns: var(--xor-label) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--xor-gutter);
+}
+.xor-input { margin-bottom: 8px; }
+.xor-input > span, .xor-level > span { color: var(--secondary); font-size: .82rem; }
+.xor-eight { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.xor-eight > * {
+    position: relative; display: grid; place-items: center; min-height: 40px;
+    margin-inline: 1px; border: 1px solid var(--border);
+    background: var(--theme); color: var(--primary);
+}
+.xor-eight label:has(:checked), .xor-eight .xor-selected {
+    color: var(--lane); background: var(--bf-wash); border-color: currentColor; font-weight: 700;
+}
+.xor-eight label:has(:focus-visible) { outline: 2px solid var(--lane); outline-offset: -4px; }
+@media (hover:hover) {
+    .xor-eight :is(label,button):hover { border-color: var(--lane); }
+}
+.xor-legend {
+    display: flex; gap: 20px; margin-block: 20px 8px; font-size: .79rem;
+    color: var(--lane);
+}
+.xor-legend span:first-child { color: var(--bf-warn); }
+.xor-legend span::before {
+    content: ""; display: inline-block; background: currentColor; width: .65em; height: .65em; margin-right: .5em;
+}
+.xor-path {
+    display: grid; align-items: center; text-align: center;
+    grid-template-columns: 1fr .48fr 1fr .48fr 1fr;
+    padding-block: 12px;
+    border-top: 1px solid var(--border);
+}
+.xor-state {
+    display: grid; align-items: center;
+    grid-template-columns: 2.75rem 1fr;
+    padding: 8px; background: var(--theme);
+}
+.xor-state > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+.xor-state > b { font-size: 1.05rem; }
+.xor-state i {
+    display: grid; place-items: center; font-style: normal; min-height: 2.1rem;
+    color: var(--lane); background: var(--bf-wash);
+}
+.xor-state i:first-child { color: var(--bf-warn); background: var(--bf-queue); margin-right: 4px; }
+.xor-changed { box-shadow: inset 0 -2px currentColor; font-weight: 700; }
+.xor-arrow {
+    position: relative; color: var(--secondary); padding-bottom: 14px;
+    min-width: 6.5ch; overflow-wrap: normal; line-height: 1.3;
+}
+.xor-arrow::after {
+    content: ""; position: absolute; bottom: 5px; height: 1px; background: currentColor;
+    left: 12%; right: 12%;
+}
+.xor-arrow::before {
+    content: ""; position: absolute; bottom: 2px; right: 12%; width: 6px; height: 6px;
+    border-top: 1px solid; border-right: 1px solid; transform: rotate(45deg);
+}
+.xor-matches { color: var(--secondary); font-size: .8rem; }
+.xor-side {
+    grid-column: 1 / -1; display: flex; gap: 12px; align-items: center;
+    margin-bottom: 8px;
+}
+.xor-side b { color: var(--secondary); font-size: .8rem; }
+.xor-side ~ .xor-state:last-child b { color: var(--lane); }
+.xor-state .xor-diff { color: var(--bf-warn); background: var(--bf-queue); outline: 1px solid; }
+[data-different] .xor-state:last-child b, [data-different] .bf-result strong { color: var(--bf-warn); }
+[data-different] .bf-result { border-color: var(--bf-warn); background: var(--bf-queue); }
+.xor-connector span { color: var(--lane); padding-left: 1em; }
+.xor-connector svg { display: block; height: 60px; width: 100%; }
+.xor-connector path { fill: none; stroke: var(--xor-wire); }
+.xor-connector path:last-child { stroke: var(--lane); stroke-width: 3; }
+@media (prefers-reduced-motion: no-preference) {
+    .xor-eight > *, .xor-sum i, .xor-state i { transition: background-color .15s, color .15s; }
+}
+@container (max-width: 40rem) {
+    .xor-body { --xor-label: 5rem; --xor-gutter: .45rem; }
+    .xor-input { grid-template-columns: 1fr; gap: 4px; }
+    .xor-eight > * { min-height: 44px; }
+    .xor-legend { justify-content: space-between; gap: 6px; font-size: .72rem; }
+    .xor-state { grid-template-columns: 1fr; gap: 4px; padding: 4px; }
+    .xor-state > b { font-size: .92rem; }
+    .xor-state i { min-height: 1.65rem; }
+    .xor-arrow { font-size: .76rem; }
+    .xor-level > span { font-size: .72rem; }
+    .xor-connector svg { height: 48px; }
+}
+@container (max-width: 22rem) {
+    .xor-body { --xor-label: 4.25rem; --xor-gutter: .2rem; }
+    .xor-state { padding-inline: 1px; }
+    .xor-state > div { gap: 1px; font-size: .76rem; }
+    .xor-state i:first-child { margin-right: 1px; }
+    .xor-arrow { font-size: .7rem; }
+    .xor-network .xor-eight > * { font-size: .78rem; }
+    .xor-legend { font-size: .68rem; }
+    .xor-body .bf-result span { font-size: .74rem; }
+}

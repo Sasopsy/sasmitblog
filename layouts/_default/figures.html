@@ -10,7 +10,7 @@
       <div class="post-content">
         {{ range $posts }}
           {{ $post := . }}
-          {{ range findRE "(?s)<figure class=\"(copy|ld)-figure\".*?</figure>" .Content }}
+          {{ range findRE "(?s)<figure class=\"(copy|ld|bank)-figure\".*?</figure>" .Content }}
             <section class="gallery-item">
               {{ . | safeHTML }}
               <a class="figure-source" href="{{ $post.RelPermalink }}">Read Part {{ $post.Params.topicOrder }} · {{ $post.Params.seriesTitle }} →</a>

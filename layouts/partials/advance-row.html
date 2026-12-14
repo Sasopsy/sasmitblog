@@ -1,0 +1,24 @@
+  <div class="bf-hint ra-hint">
+    <span>Pick a cell in either row. C0 means column 0. Offsets count 16-byte chunks.</span>
+    <b data-stride-label></b>
+  </div>
+  <div class="ra-line ra-axis" aria-hidden="true">
+    <span>Physical slot</span>
+    <div class="ra-cells">{{ range $slot := seq 0 7 }}<span>{{ $slot }}</span>{{ end }}</div>
+  </div>
+  {{ range $n := seq 0 1 }}
+    {{ if $n }}
+      <div class="ra-line ra-bridge" aria-hidden="true">
+        <div><b data-jump></b><small data-mask></small></div>
+        <svg viewBox="0 0 800 64" preserveAspectRatio="none">
+          {{ range seq 8 }}<path vector-effect="non-scaling-stroke"/>{{ end }}
+        </svg>
+      </div>
+    {{ end }}
+    <div class="ra-line ra-row">
+      <div><b></b><small></small><small class="ra-bits"></small></div>
+      <div class="ra-cells" role="group">
+        {{ range seq 8 }}<button type="button" tabindex="-1"><span></span><b></b></button>{{ end }}
+      </div>
+    </div>
+  {{ end }}

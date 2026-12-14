@@ -1,0 +1,49 @@
+{{- $indexed := eq . "column-step" -}}
+{{- $col := eq . "advance-column" -}}
+{{- $prefix := index (dict "advance-row" "ra" "advance-column" "ca" "column-step" "si") . -}}
+{{- $steps := cond $col (slice 8 16 24) (slice 1 2 4 8 16) -}}
+{{- if $indexed }}{{ $steps = slice 2 4 }}{{ end -}}
+<figcaption id="bank-title-{{ . }}">{{ if $indexed }}advance_offset_by_column · How does step_idx change the jump?{{ else if $col }}advance_offset_by_column · What stays the same after a full block jump?{{ else }}advance_offset_by_row · Where does the same column land?{{ end }}</figcaption>
+<div class="ra-body" hidden>
+  <div class="bf-options">
+    <div class="bf-switch" role="radiogroup" aria-label="Swizzle mode">
+      {{ range $mode := slice 128 64 32 }}
+        <label><input type="radio" name="{{ $prefix }}-mode" value="{{ $mode }}"{{ if eq $mode 128 }} checked{{ end }}>k{{ $mode }}B</label>
+      {{ end }}
+    </div>
+    <div class="ra-step">
+      <span>{{ if $indexed }}step_size{{ else if $col }}Jump{{ else }}Rows{{ end }}</span>
+      <div class="bf-switch" role="radiogroup" aria-label="{{ if or $col $indexed }}Chunks to advance{{ else }}Rows to advance{{ end }}">
+        {{ range $step := $steps }}
+          <label><input type="radio" name="{{ $prefix }}-step" value="{{ $step }}"{{ if eq $step (cond $indexed 2 (cond $col 8 4)) }} checked{{ end }}>+{{ $step }}</label>
+        {{ end }}
+      </div>
+      {{ if $col }}<b data-fixed hidden></b>{{ end }}
+    </div>
+  </div>
+  {{ range $field, $title := dict "i" "Start row" "j" (cond (or $col $indexed) "Start column j" "Logical column j") }}
+    <div class="ra-line ra-control ra-{{ $field }}">
+      <span>{{ $title }}</span>
+      <div class="ra-cells" role="radiogroup" aria-label="{{ $title }}">
+        {{ range $n := seq 0 7 }}
+          <label><input type="radio" name="{{ $prefix }}-{{ $field }}" value="{{ $n }}"{{ if eq $n (cond (eq $field "i") 2 (cond $indexed 0 1)) }} checked{{ end }}>{{ $n }}</label>
+        {{ end }}
+      </div>
+    </div>
+  {{ end }}
+  {{ partial (printf "%s.html" .) . }}
+  <div class="ra-compare">
+    {{ range $side := slice "advance" "recompute" }}
+      <div data-{{ $side }}>
+        <b></b>
+        <span></span>
+        <div></div>
+        <strong></strong>
+      </div>
+    {{ end }}
+  </div>
+  <div class="bf-result" aria-live="polite" aria-atomic="true">
+    <strong data-coordinates></strong><span data-slots></span><span data-offsets></span>
+  </div>
+</div>
+<p data-note>{{ if $indexed }}With k128B, row 2 and a step size of 2, step 3 moves from column 6 to 8. XOR with 6 takes offset 68 to 66. Adding eight chunks lands at offset 74 in the next block.{{ else if $col }}In a k128B row with stride 32, row 2 uses key 2. Column 1 lands in slot 3 of block 0. Adding eight chunks takes offset 67 to 75, where column 9 occupies slot 3 of block 1.{{ else }}With k128B and stride 8, advancing from row 2 to row 6 keeps logical column 1. XOR with 4 moves it from slot 3 to slot 7. Adding 32 chunks for the four rows gives offset 55.{{ end }}</p>

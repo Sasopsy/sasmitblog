@@ -1,0 +1,83 @@
+{{- $kind := . -}}
+{{- $jump := eq . "xor-jump" -}}
+{{- $flip := eq . "xor-flip" -}}
+<figcaption id="bank-title-{{ . }}">
+  {{- if $jump -}}Does it matter whether we add 8 or XOR first?
+  {{- else if $flip -}}When does addition modulo 8 behave like XOR?
+  {{- else -}}Follow one column through two applications of XOR.
+  {{- end -}}
+</figcaption>
+<div class="xor-body" hidden>
+  {{ $controls := slice "key" }}
+  {{ if $jump }}{{ $controls = slice "col" "key" }}{{ end }}
+  {{ if $flip }}{{ $controls = slice "row" }}{{ end }}
+  {{ range $field := $controls }}
+    {{ $name := index (dict "col" "Column j" "key" "XOR key X" "row" "Row i") $field }}
+    {{ $default := index (dict "col" 5 "key" 3 "row" 6) $field }}
+    <div class="xor-input">
+      <span>{{ $name }}</span>
+      <div class="xor-eight" role="radiogroup" aria-label="{{ $name }}">
+        {{ range $n := seq 0 7 }}
+          <label><input type="radio" name="{{ $kind }}-{{ $field }}" value="{{ $n }}"{{ if eq $n $default }} checked{{ end }}>{{ $n }}</label>
+        {{ end }}
+      </div>
+    </div>
+  {{ end }}
+  {{ if $flip }}
+    <div class="xor-input">
+      <span>Step</span>
+      <div class="bf-options">
+        <div class="bf-switch" role="radiogroup" aria-label="Row step">
+          <label><input type="radio" name="xor-flip-step" value="4" checked>+4</label>
+          <label><input type="radio" name="xor-flip-step" value="2">+2</label>
+        </div>
+        <span class="xor-matches"></span>
+      </div>
+    </div>
+  {{ end }}
+  {{ if or $jump $flip }}
+    <div class="xor-legend"><span>{{ if $flip }}Carry{{ else }}Block{{ end }} · 8s</span><span>{{ if $flip }}Row key{{ else }}Position{{ end }} · 4s 2s 1s</span></div>
+    {{ range $side := slice "LHS" "RHS" }}
+      <div class="xor-path" data-side="{{ $side }}">
+        {{ if $flip }}<div class="xor-side"><b>{{ $side }}</b><span></span></div>{{ end }}
+        {{ range $step := seq 0 2 }}
+          {{ if $step }}<span class="xor-arrow" aria-hidden="true"></span>{{ end }}
+          <div class="xor-state" aria-hidden="true">
+            <b></b><div>{{ range seq 4 }}<i></i>{{ end }}</div>
+          </div>
+        {{ end }}
+      </div>
+    {{ end }}
+  {{ else }}
+    <div class="bf-hint">Pick a column in any row to trace its path.</div>
+    <div class="xor-network">
+      {{ range $level, $title := slice "Logical column" "Physical column" "Recovered column" }}
+        {{ if $level }}
+          <div class="xor-connector" aria-hidden="true">
+            <span></span>
+            <svg viewBox="0 0 800 60" preserveAspectRatio="none">
+              {{ range seq 8 }}<path vector-effect="non-scaling-stroke"/>{{ end }}
+            </svg>
+          </div>
+        {{ end }}
+        <div class="xor-level">
+          <span>{{ $title }}</span>
+          <div class="xor-eight"{{ if not $level }} role="radiogroup" aria-label="Logical column"{{ end }}>
+            {{ range $n := seq 0 7 }}
+              {{ if not $level }}
+                <label><input type="radio" name="xor-inverse-col" value="{{ $n }}"{{ if eq $n 5 }} checked{{ end }}>{{ $n }}</label>
+              {{ else }}<button type="button" tabindex="-1" aria-label="{{ $title }} {{ $n }}">{{ $n }}</button>{{ end }}
+            {{ end }}
+          </div>
+        </div>
+      {{ end }}
+    </div>
+  {{ end }}
+  <div class="bf-result" aria-live="polite" aria-atomic="true"><strong></strong><span></span></div>
+</div>
+<p data-note>
+  {{- if $jump -}}Adding 8 moves column 5 to 13. XOR with 3 gives 14. Doing the XOR first gives 6, then adding 8 gives 14 again.
+  {{- else if $flip -}}6 + 4 gives 10. Modulo 8 removes the carry, leaving 2. Flipping the 4s bit of 6 also gives 2.
+  {{- else -}}With key 3, logical column 5 maps to physical column 6. Applying the same key again takes 6 back to 5.
+  {{- end -}}
+</p>

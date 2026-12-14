@@ -1,0 +1,51 @@
+.si-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    border-top: 1px solid var(--border); margin: 16px 0 8px; padding-top: 12px;
+}
+.si-head button {
+    min-height: 40px; padding: 4px 10px; font: inherit;
+    background: var(--theme); border: 1px solid var(--border); color: var(--primary);
+}
+.si-head b { color: var(--lane); text-align: center; }
+.si-head button:disabled, #fig-column-step .ra-row button:disabled { opacity: .55; cursor: default; }
+.si-schedule .ra-cells { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.si-schedule > div:first-child, .si-schedule label {
+    display: grid; align-items: center; grid-template-rows: repeat(3, 1.8rem);
+    font-size: .82rem; color: var(--secondary);
+}
+.si-schedule label {
+    position: relative; background: var(--theme); margin-inline: 1px; border: 1px solid transparent;
+}
+.si-schedule label b { background: var(--code-bg); color: var(--primary); align-content: center; height: 100%; }
+.si-schedule .si-carry span:last-child { color: var(--bf-warn); font-weight: 700; }
+.si-schedule label:has(:checked) { border-color: var(--lane); background: var(--bf-wash); color: var(--lane); }
+.si-schedule label:has(:checked) b { color: var(--theme); background: var(--lane); }
+.si-schedule label:has(:focus-visible), .si-head button:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+#fig-column-step .ra-axis + .ra-row button[aria-pressed=true] { background: var(--bf-warn); }
+.si-trace > div:first-child { display: grid; align-items: center; grid-template-rows: 50px 50px; }
+.si-trace small { color: var(--lane); }
+.si-route svg { display: block; height: 50px; width: 100%; fill: none; stroke: var(--bf-warn); stroke-width: 2; }
+.si-route .ra-cells { height: 50px; }
+.si-route b { position: relative; color: var(--bf-warn); line-height: 24px; }
+.si-route b::before, .si-route b::after {
+    content: ""; display: block; position: absolute; left: 50%; color: var(--lane);
+}
+.si-route b::before { bottom: 3px; height: 22px; border-left: 2px solid; margin-left: -1px; }
+.si-route b::after {
+    bottom: 3px; width: 6px; height: 6px; margin-left: -4px;
+    border-right: 2px solid; border-bottom: 2px solid; transform: rotate(45deg);
+}
+@media (hover:hover) {
+    .si-head button:enabled:hover, .si-schedule label:hover { border-color: var(--lane); }
+    #fig-column-step .ra-row button:disabled:hover { border-color: transparent; }
+}
+@container (max-width: 28rem) {
+    .si-head { font-size: .77rem; }
+    .si-head button { padding: 2px 6px; }
+    .si-trace, .si-schedule label, .si-schedule > div:first-child { font-size: .74rem; }
+}
+@container (max-width: 21rem) {
+    .si-head, .si-trace, .si-schedule > div:first-child { font-size: .68rem; }
+    .si-schedule label { font-size: .68rem; }
+    #fig-column-step .ra-compare b { font-size: .75rem; }
+}

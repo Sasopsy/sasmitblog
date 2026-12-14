@@ -1,0 +1,30 @@
+<div class="bf-hint ra-hint">
+  <span data-layout-label></span>
+  <b data-stride-label></b>
+</div>
+<div class="ca-overview">
+  <div class="ca-jump" aria-hidden="true"><b></b></div>
+  <div class="ca-blocks" role="group" aria-label="Consecutive chunks in physical memory">
+    {{ range seq 4 }}
+      <div>
+        <div class="ra-cells">
+          {{ range seq 8 }}<button type="button" tabindex="-1"></button>{{ end }}
+        </div>
+        <span></span>
+      </div>
+    {{ end }}
+  </div>
+</div>
+<div class="bf-hint">Pick a cell in either block. C labels the logical column. Offsets count 16-byte chunks.</div>
+<div class="ra-line ra-axis" aria-hidden="true">
+  <span>Slot in block</span>
+  <div class="ra-cells">{{ range $slot := seq 0 7 }}<span>{{ $slot }}</span>{{ end }}</div>
+</div>
+{{ range seq 2 }}
+  <div class="ra-line ra-row">
+    <div><b></b><small></small><small class="ra-bits"></small></div>
+    <div class="ra-cells" role="group">
+      {{ range seq 8 }}<button type="button" tabindex="-1"><span></span><b></b></button>{{ end }}
+    </div>
+  </div>
+{{ end }}

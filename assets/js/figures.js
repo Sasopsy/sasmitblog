@@ -38,6 +38,8 @@
                         el.checked = el.defaultChecked;
                     } else el.value = el.defaultValue;
                 }
+                // Let figures reset selections made directly on their diagrams.
+                figure.dispatchEvent(new Event("figure-reset"));
                 for (const el of controls) {
                     if (el.type === "radio" && !el.checked) continue;
                     el.dispatchEvent(new Event("input", {bubbles: true}));
@@ -77,9 +79,11 @@
                 modal.remove();
                 expand.hidden = false;
                 expand.focus({preventScroll: true});
+                figure.dispatchEvent(new Event("figure-moved"));
             });
             close.onclick = () => modal.close();
             modal.showModal();
+            figure.dispatchEvent(new Event("figure-moved"));
         });
         const slider = figure.querySelector('input[type="range"]');
         if (slider) {

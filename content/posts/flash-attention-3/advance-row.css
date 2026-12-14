@@ -1,0 +1,78 @@
+.ra-body { --ra-label: 10rem; }
+.ra-step { display: flex; align-items: center; gap: 10px; }
+.ra-body .bf-options { margin-bottom: 16px; }
+.ra-line {
+    display: grid; grid-template-columns: var(--ra-label) minmax(0, 1fr);
+    align-items: center; gap: 12px;
+}
+.ra-control { margin-top: 7px; }
+.ra-cells { display: grid; grid-template-columns: repeat(var(--ra-count), minmax(0, 1fr)); text-align: center; }
+.ra-i .ra-cells {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+.ra-body small, .ra-line > span, .ra-step > span, .ra-axis, .ra-row button span, .ra-compare span {
+    color: var(--secondary); font-size: .8rem;
+}
+.ra-body small { display: block; }
+.ra-row > div:first-child b { display: block; }
+.ra-row small { display: inline; }
+.ra-row .ra-cells { align-self: stretch; }
+.ra-row .ra-bits { margin-left: .6em; color: var(--lane); }
+.ra-control label, .ra-row button {
+    display: grid; position: relative; align-content: center; margin-inline: 1px;
+    min-height: 40px; background: var(--theme); border: 1px solid var(--border);
+    font: inherit; color: var(--primary);
+}
+.ra-control label:has(:checked) { color: var(--lane); background: var(--bf-wash); border-color: currentColor; }
+.ra-control label:has(:focus-visible) { outline: 2px solid var(--lane); outline-offset: -4px; }
+.ra-hint {
+    display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between;
+    padding-top: 14px; border-top: 1px solid var(--border);
+}
+.ra-hint b { color: var(--content); }
+.ra-axis { padding-block: 4px; }
+.ra-row button { padding-block: 6px; min-height: 56px; border-color: transparent; }
+.ra-row button[aria-pressed=true] { background: var(--lane); color: var(--theme); font-weight: 700; }
+.ra-row button[aria-pressed=true] span { color: inherit; }
+.ra-bridge b, .ra-compare strong { color: var(--lane); }
+.ra-bridge svg { display: block; width: 100%; height: 64px; }
+.ra-bridge path { fill: none; stroke: var(--secondary); stroke-opacity: .36; }
+.ra-bridge path:last-child { stroke: var(--lane); stroke-width: 3; stroke-opacity: 1; }
+.ra-compare {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--border); margin-top: 18px; padding-top: 14px;
+}
+.ra-compare > div { display: grid; grid-template-rows: auto 1fr auto auto; gap: 5px; }
+.ra-compare > div + div { padding-left: 18px; border-left: 1px solid var(--border); }
+.ra-compare b { color: var(--primary); overflow-wrap: anywhere; }
+.ra-compare strong { font-size: 1rem; }
+@media (hover: hover) {
+    .ra-control label:hover, .ra-row button:hover { border-color: var(--lane); }
+    .ra-row button[aria-pressed=true]:hover { border-color: currentColor; }
+}
+@container (max-width: 38rem) {
+    .ra-body { --ra-label: 7rem; }
+    .ra-row .ra-bits { display: block; margin: 0; }
+    .ra-control { grid-template-columns: 1fr; gap: 4px; }
+    .ra-control label { min-height: 44px; }
+    .ra-compare { grid-template-columns: 1fr; gap: 12px; }
+    .ra-compare > div + div { border: 0; padding: 12px 0 0; border-top: 1px solid var(--border); }
+}
+@container (max-width: 28rem) {
+    .ra-body { --ra-label: 4.6rem; }
+    .ra-line { gap: 4px; }
+    .ra-line > span, .ra-axis, .ra-body small, .ra-row button span { font-size: .7rem; }
+    .ra-axis, .ra-row, .ra-bridge { font-size: .76rem; }
+    .ra-bridge svg { height: 52px; }
+    .ra-step { gap: 5px; }
+    .ra-step .bf-switch label { padding-inline: 6px; }
+    .ra-compare { font-size: .81rem; }
+}
+@container (max-width: 21rem) {
+    .ra-body { --ra-label: 3.7rem; }
+    .ra-step { flex-wrap: wrap; }
+    .ra-axis, .ra-row, .ra-bridge { font-size: .7rem; }
+    .ra-row button, .ra-row button span { font-size: .66rem; }
+    .ra-compare span { font-size: .73rem; }
+    .ra-body .bf-result { gap: 4px 12px; }
+}

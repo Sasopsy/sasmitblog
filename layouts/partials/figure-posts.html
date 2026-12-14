@@ -1,6 +1,6 @@
 {{ $posts := slice }}
 {{ range (where site.RegularPages "Type" "posts").ByParam "topicOrder" }}
-  {{ if or (.HasShortcode "copy-figure") (.HasShortcode "ldmatrix-figure") }}
+  {{ if or (.HasShortcode "copy-figure") (.HasShortcode "ldmatrix-figure") (.HasShortcode "bank-figure") }}
     {{ $posts = $posts | append . }}
   {{ end }}
 {{ end }}

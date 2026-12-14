@@ -4,10 +4,10 @@
 {{ if eq .Layout "figures" }}{{ $posts = partial "figure-posts.html" . }}{{ end }}
 {{ $hasFigures := false }}
 {{ range $posts }}
-  {{ if or (.HasShortcode "copy-figure") (.HasShortcode "ldmatrix-figure") }}
+  {{ if or (.HasShortcode "copy-figure") (.HasShortcode "ldmatrix-figure") (.HasShortcode "bank-figure") }}
     {{ $hasFigures = true }}
     {{ range .Resources.Match "*.css" }}<link rel="stylesheet" href="{{ (. | fingerprint).RelPermalink }}">{{ end }}
-    {{ range .Resources.Match "*.js" }}<script defer src="{{ .RelPermalink }}"></script>{{ end }}
+    {{ range .Resources.Match "*.js" }}<script defer src="{{ (. | fingerprint).RelPermalink }}"></script>{{ end }}
   {{ end }}
 {{ end }}
 {{ if $hasFigures }}
